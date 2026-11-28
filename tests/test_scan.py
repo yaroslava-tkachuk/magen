@@ -1,0 +1,106 @@
+import datetime as dt
+import json
+import os
+
+from conftest import FAKE_GH, FAKE_SK, write
+from magen import cli, scan
+
+NOW = dt.datetime(2026, 11, 29, tzinfo=dt.timezone.utc)
+
+
+def by_name(rep):
+    return {s.name: s for s in rep.servers}
+
+
+def test_ac1_finds_servers_in_every_config(home):
+    s = by_name(scan.run(home, NOW))
+    assert s["github"].scope == "user"
+    assert s["db"].scope.startswith("project:")
+    assert s["pass"].scope.startswith("project:")
+    assert s["files"].scope == "desktop"
+    assert len([x for x in scan.run(home, NOW).servers if x.name == "github"]) == 1
+
+
+def test_ac2_lists_allow_rules_with_reasons(home):
+    rules = {r.rule: r for r in scan.run(home, NOW).rules}
+    assert rules["Read"].level == "green"
+    assert rules["Edit"].level == "yellow"
+    assert rules["Bash(git status:*)"].level == "yellow"
+    assert all(r.why for r in rules.values())
+    assert rules["WebFetch"].kind == "deny"
+
+
+def test_ac3_broad_rules_are_red(home):
+    rules = {r.rule: r for r in scan.run(home, NOW).rules}
+    assert rules["Bash"].level == "red"
+    assert rules["mcp__github"].level == "red"
+    assert rules["Bash(rm -rf:*)"].level == "red"
+    assert rules["mcp__claude_ai_Gmail__send_message"].level == "red"
+
+
+def test_ac4_last_use_and_worst_tool(home):
+    s = by_name(scan.run(home, NOW))
+    assert s["github"].last_used.startswith("2026-11-21")
+    assert set(s["github"].tools) == {"list_issues", "create_pull_request"}
+    assert s["notes"].level == "green"
+    assert s["files"].level == "unknown" and s["files"].days_unused is None
+
+
+def test_ac5_unused(home):
+    rep = scan.run(home, NOW, unused_days=30)
+    assert [x.name for x in rep.unused] == ["notes"]
+    assert scan.run(home, NOW, unused_days=100).unused == []
+
+
+def test_ac6_secrets_found_never_shown(home, capsys):
+    s = by_name(scan.run(home, NOW))
+    assert s["github"].secrets == ["env.GITHUB_TOKEN"] and s["github"].level == "red"
+    assert s["db"].secrets == ["url (key in the query string)"] and s["db"].level == "red"
+    for args in (["scan", "--home", home, "-v"], ["scan", "--home", home, "--json"]):
+        cli.main(args)
+        out = capsys.readouterr().out
+        assert FAKE_GH not in out and FAKE_SK not in out and "A1b2C3d4" not in out
+
+
+def test_ac7_references_are_not_secrets(home):
+    s = by_name(scan.run(home, NOW))
+    assert s["notes"].secrets == []
+    assert s["pass"].secrets == []
+
+
+def test_ac8_claude_ai_connectors_seen_in_use(home):
+    gmail = by_name(scan.run(home, NOW))["Gmail"]
+    assert gmail.scope == "claude.ai"
+    assert gmail.level == "red"  # send_message
+    assert gmail.days_unused == 2  # Nov 26 10:00 -> Nov 29 00:00
+
+
+def test_ac9_writes_nothing(home, capsys):
+    def snapshot():
+        out = {}
+        for root, _, files in os.walk(os.path.dirname(home)):
+            for f in files:
+                p = os.path.join(root, f)
+                out[p] = (os.path.getmtime(p), os.path.getsize(p))
+        return out
+    before = snapshot()
+    cli.main(["scan", "--home", home])
+    cli.main(["scan", "--home", home, "--json"])
+    capsys.readouterr()
+    assert snapshot() == before
+
+
+def test_ac10_broken_files_do_not_crash(tmp_path):
+    h = str(tmp_path / "h")
+    write(os.path.join(h, ".claude.json"), "{ broken")
+    write(os.path.join(h, ".claude", "settings.json"), "[]")
+    rep = scan.run(h, NOW)
+    assert rep.servers == [] and rep.rules == []
+    assert scan.run(str(tmp_path / "empty"), NOW).servers == []
+
+
+def test_ac11_json(home, capsys):
+    cli.main(["scan", "--home", home, "--json"])
+    d = json.loads(capsys.readouterr().out)
+    assert set(d) == {"summary", "servers", "rules", "files_read"}
+    assert d["summary"]["plaintext_secrets"] == 2

@@ -1,0 +1,122 @@
+# Magen 🛡️
+
+**מגן** (*magen*) is Hebrew for *shield*.
+
+You gave your AI agent access to your email, your files, your shell.
+You clicked "Allow". Then "Allow". Then "Always allow" because it was 2 am.
+Magen shows you what you actually said yes to.
+
+```
+$ magen scan
+
+🛡️  Magen scan
+
+MCP servers and connectors (3)
+  🔴 github  (user, ~/.claude.json)  last used 2 days ago
+      can act for you outside: send, delete, pay or run things
+      🔴 tools: merge_pull_request
+      🔑 plain-text secret in env.GITHUB_TOKEN: move it to your keychain
+  🔴 Gmail  (claude.ai)  last used 3 days ago
+      🔴 tools: send_message
+  🟢 notes  (user, ~/.claude.json)  last used 89 days ago  💤 unused
+
+Allowed without asking (2)
+  🔴 Bash  (~/.claude/settings.json)
+      allows ANY shell command without asking
+  🟢 Read  (~/.claude/settings.json)
+
+Summary: 🔴 3  🟡 0  🟢 2  ⚪ 0   🔑 1 plain-text secrets   💤 1 unused (≥30 days)
+Start with the 🔴 and 🔑 lines. Nothing was changed: Magen only looked.
+```
+
+## What it does (v0.1)
+
+- **Finds everything** Claude may use: MCP servers (Claude Code, project `.mcp.json`, Claude Desktop),
+  claude.ai connectors, and your "allow without asking" rules.
+- **Explains it in plain words**: 🔴 can send, delete, pay or run things · 🟡 can change things · 🟢 can only look · ⚪ not seen in use yet.
+- **Knows what you don't use**: last use comes from Claude Code's local history. 💤 = nothing in 30 days.
+- **Finds keys lying around in plain text** 🔑 in your configs. It tells you *where*, never *what*.
+
+## What it doesn't do
+
+- **Change anything.** v0.1 only looks.
+- **Send anything anywhere.** No network code, no telemetry, no account, no dependencies.
+- **Store secrets.** It reads your configs where they are, and that's it.
+
+## Install
+
+You need Python 3.9 or newer (`python3 --version` will tell you).
+
+1. Get the code:
+   ```
+   git clone https://github.com/yaroslava-tkachuk/magen.git
+   cd magen
+   ```
+2. Install it (in its own little box, so nothing else on your machine is touched):
+   ```
+   python3 -m venv .venv
+   .venv/bin/pip install .
+   ```
+3. Run it:
+   ```
+   .venv/bin/magen scan
+   ```
+
+## Use
+
+```
+magen scan              # the full picture
+magen scan -v           # every single tool, with risk and last use
+magen scan --days 14    # call things unused after 14 days, not 30
+magen scan --project .  # also look at this project folder
+magen scan --json       # for scripts and other tools
+```
+
+**What to do with the result:** start with 🔑 (move keys to your keychain or use `${ENV_VAR}`),
+then 🔴 (do you really need it? does it need to be "allow without asking"?), then 💤 (disconnect what you don't use).
+
+## Coming next
+
+Leases (access that expires by itself), a kill switch for everything 🔴, a weekly digest,
+calm batch review instead of 20 popups, and a **lethal trifecta** alarm: when one agent has your private data,
+reads untrusted content *and* can send things out. See [SPEC.md](SPEC.md).
+
+## For developers
+
+```
+.venv/bin/pip install -e ".[dev]"
+.venv/bin/pytest
+```
+
+Spec-driven: every feature starts as a spec in [docs/specs/](docs/specs/) with acceptance criteria,
+and every criterion has a test (`test_acN_*`).
+
+## Q&A
+
+**Is it safe that a security tool is open source?**
+Yes. That's how security works: secrecy isn't protection (Kerckhoffs's principle). Signal, OpenSSL, gitleaks are all open.
+And a tool that reads your configs *should* be readable, so you can check it sends nothing anywhere.
+
+**Does it upload my data?**
+No. There is no network code in Magen. Read the source, it's small.
+
+**Does it see my keys?**
+It notices a key is there and says where. It never prints, stores or sends the value.
+
+**Why only Claude?**
+It's where we started. Other agents are on the list.
+
+**Something's wrong or missing?**
+Open an issue, or write to me.
+
+## Contact
+
+Yaroslava Tkachuk · [LinkedIn](https://www.linkedin.com/in/yaroslava-tkachuk-7198a918a/)
+
+## License
+
+MIT or Apache-2.0, your choice ([LICENSE-MIT](LICENSE-MIT), [LICENSE-APACHE](LICENSE-APACHE)).
+
+---
+
+בהצלחה :)
