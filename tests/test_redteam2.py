@@ -335,5 +335,5 @@ def test_readme_example_matches_real_output(tmp_path, capsys):
     assert "89 days ago" not in readme
     block = readme.split("```")[1]
     lines = block.splitlines()
-    i = next(n for n, l in enumerate(lines) if "🟢 Read" in l)
+    i = next(n for n, l in enumerate(lines) if "Read  (" in l)
     assert lines[i + 1].startswith("      "), "README omits the reason line real output prints"

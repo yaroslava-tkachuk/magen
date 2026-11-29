@@ -165,14 +165,14 @@ def _settings_rules(data, path, project=False) -> list[Rule]:
         out.append(Rule(f"hooks: {names}", "setting", path, level, why))
         if any(rule_has_secret(c) or looks_secret("", c) for c in cmds):
             out.append(Rule(f"hooks: {names} (command)", "setting", path, RED,
-                            "🔑 a hook command contains a password or key in plain text", True))
+                            "secret: a hook command contains a password or key in plain text", True))
     env = _d(data.get("env"))
     if env:
         from .leaks import looks_secret, redact
         for k, v in env.items():
             if looks_secret(k, v):
                 out.append(Rule(f"env.{redact(str(k), 60)}", "setting", path, "red",
-                                "🔑 plain-text secret in settings env: move it to your keychain", True))
+                                "secret in plain text in settings env: move it to your keychain", True))
     return out
 
 

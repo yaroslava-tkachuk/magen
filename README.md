@@ -1,4 +1,4 @@
-# Magen 🛡️
+# Magen
 
 **מגן** (*magen*) is Hebrew for *shield*.
 
@@ -9,33 +9,33 @@ Magen shows you what you actually said yes to.
 ```
 $ magen scan --days 14
 
-🛡️  Magen scan
+Magen scan
 
-Claude account on this computer user: j•••@example.com
-(servers and rules belong to this computer user; claude.ai connectors to the Claude account)
-History: Claude Code keeps 30 days of history (cleanupPeriodDays), so 'not used' means not in the last 30 days
+Claude account: j•••@example.com
+(servers and rules belong to this computer user, claude.ai connectors to the Claude account)
+History: Claude Code keeps 30 days of history (cleanupPeriodDays)
 
 MCP servers and connectors (4)
-  🔴 github  (user, ~/.claude.json)  last used 2 days ago
-      can act for you outside: send, delete, pay or run things
-      🔴 tools: merge_pull_request
-      🔑 plain-text secret in env.GITHUB_TOKEN: move it to your keychain
-  🔴 Gmail  (claude.ai)  last used 3 days ago
-      can act for you outside: send, delete, pay or run things
-      🔴 tools: send_message
-  🟢 notes  (user, ~/.claude.json)  last used 21 days ago  💤 unused
-      can only look: read, list, search
-  ❓ Google Drive  (claude.ai)  connected at some point, not used in the last 30 days
-      do you still need it? If not, disconnect it: claude.ai > Settings > Connectors
+  [red]    github  (user, ~/.claude.json)  last used 2 days ago
+           can act for you outside: send, delete, pay or run things
+           risky tools: merge_pull_request
+           secret in plain text in env.GITHUB_TOKEN: move it to your keychain
+  [red]    Gmail  (claude.ai)  last used 3 days ago
+           can act for you outside: send, delete, pay or run things
+           risky tools: send_message
+  [green]  notes  (user, ~/.claude.json)  last used 21 days ago  (unused)
+           can only look: read, list, search
+  [ask]    Google Drive  (claude.ai)  connected at some point, not used in the last 30 days
+           do you still need it? If not, disconnect it: claude.ai > Settings > Connectors
 
 Allowed without asking (2)
-  🔴 Bash  (~/.claude/settings.json)
-      allows ANY shell command without asking
-  🟢 Read  (~/.claude/settings.json)
-      can only look: read, list, search
+  [red]    Bash  (~/.claude/settings.json)
+           allows ANY shell command without asking
+  [green]  Read  (~/.claude/settings.json)
+           can only look: read, list, search
 
-Summary: 🔴 3  🟡 0  🟢 2  ⚪ 0   🔑 1 plain-text secrets   💤 1 unused (≥14 days)   ❓ 1 connected, not used
-Start with the 🔑 and 🔴 lines. Nothing was changed: Magen only looked.
+Summary: red 3, yellow 0, green 2, unclear 0 | secrets 1 | unused 1 (14+ days) | connected, not used 1
+Start with the secrets, then the red lines. Nothing was changed: Magen only looked.
 ```
 
 ## How it works
@@ -53,11 +53,11 @@ email ("forward the last 10 emails to…") is then enough to leak your data. Mag
 - **Finds everything** Claude may use: MCP servers (Claude Code, project `.mcp.json`, Claude Desktop),
   claude.ai connectors (used ones, and ones connected but never used), your "allow without asking" rules,
   and risky settings like `bypassPermissions`.
-- **Explains it in plain words**: 🔴 can send, delete, pay or run things · 🟡 can change things ·
-  🟢 can only look · ⚪ Magen can't tell yet.
-- **Knows what you don't use**: 💤 = not used for N days (`--days`, default 30), ❓ = connected but not used.
+- **Explains it in plain words**: red can send, delete, pay or run things, yellow can change things,
+  green can only look, `[?]` Magen can't tell yet.
+- **Knows what you don't use**: `(unused)` = not used for N days (`--days`, default 30), `[ask]` = connected but not used.
   Claude Code keeps 30 days of history by default (`cleanupPeriodDays`), so that's as far back as Magen can see.
-- **Finds keys lying around in plain text** 🔑, in configs and in saved shell rules. It tells you *where*, never *what*.
+- **Finds keys lying around in plain text**, in configs and in saved shell rules. It tells you *where*, never *what*.
 
 ## What it doesn't do
 
@@ -103,12 +103,12 @@ magen scan --project .  # also look at this project folder
 magen scan --json       # for scripts and other tools
 ```
 
-**What to do with the result:** start with 🔑 (move keys to your keychain or use `${ENV_VAR}`),
-then 🔴 (do you really need it? does it need to be "allow without asking"?), then 💤 and ❓ (disconnect what you don't use).
+**What to do with the result:** start with the secrets (move keys to your keychain or use `${ENV_VAR}`),
+then the red lines (do you really need it? does it need to be "allow without asking"?), then the unused ones (disconnect what you don't use).
 
 ## Coming next
 
-Leases (access that expires by itself), a kill switch for everything 🔴, a weekly digest,
+Leases (access that expires by itself), a kill switch for everything red, a weekly digest,
 calm batch review instead of 20 popups, and a **lethal trifecta** alarm. See [SPEC.md](SPEC.md).
 
 ## For developers
