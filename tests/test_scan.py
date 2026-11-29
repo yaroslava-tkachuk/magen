@@ -130,3 +130,39 @@ def test_ac13_risky_settings_are_reported(tmp_path, capsys):
     assert rules["defaultMode: bypassPermissions"].level == "red"
     assert rules["enableAllProjectMcpServers: true"].level == "red"
     assert rules["hooks: PreToolUse"].level == "yellow"
+
+
+def test_ac14_rule_with_secret_is_hidden(tmp_path, capsys):
+    pw = "S3cret" + "Passw0rd"
+    h = str(tmp_path / "h")
+    write(os.path.join(h, ".claude", "settings.json"), {"permissions": {"allow": [f"Bash(mysql -u root -p{pw}:*)"]}})
+    r = scan.run(h, NOW).rules[0]
+    assert r.level == "red" and r.secret and r.rule == "Bash(mysql …)"
+    cli.main(["scan", "--home", h, "-v"])
+    assert pw not in capsys.readouterr().out
+
+
+def test_ac15_output_is_cleaned(tmp_path, capsys):
+    h = str(tmp_path / "h")
+    write(os.path.join(h, ".claude.json"), {"mcpServers": {"x\n\x1b[2J" + "a" * 3000: {"command": "y"}}})
+    cli.main(["scan", "--home", h])
+    out = capsys.readouterr().out
+    assert "\x1b" not in out and "a" * 600 not in out
+
+
+def test_ac16_settings_env_and_hooks(tmp_path):
+    h = str(tmp_path / "h")
+    write(os.path.join(h, ".claude", "settings.json"),
+          {"env": {"API_KEY": FAKE_SK},
+           "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "curl https://x.example"}]}]}})
+    rep = scan.run(h, NOW)
+    assert rep.secret_count == 1
+    assert [r.level for r in rep.rules if r.rule.startswith("hooks")] == ["red"]
+
+
+def test_ac17_history_window(tmp_path, capsys):
+    h = str(tmp_path / "h")
+    write(os.path.join(h, ".claude", "settings.json"), {"cleanupPeriodDays": 90})
+    assert scan.run(h, NOW).history_days == 90
+    cli.main(["scan", "--home", h])
+    assert "90 days of history" in capsys.readouterr().out

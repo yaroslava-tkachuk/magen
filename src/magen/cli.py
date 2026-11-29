@@ -11,6 +11,8 @@ import unicodedata
 from . import __version__, leaks, risk, scan
 
 MAX_LINE = 2000
+# Letters that render as nothing: a server named with them would be invisible.
+BLANK = set("\u115f\u1160\u3164\uffa0\u2800\u180e\u17b4\u17b5\u034f")
 
 
 def clean(text) -> str:
@@ -24,7 +26,7 @@ def clean(text) -> str:
         cat = unicodedata.category(ch)
         if ch == "️":                       # emoji variation selector: harmless, keeps our icons
             out.append(ch)
-        elif cat in ("Cc", "Cf", "Zl", "Zp", "Cs", "Co", "Cn") or (cat == "Zs" and ch != " "):
+        elif cat in ("Cc", "Cf", "Zl", "Zp", "Cs", "Co", "Cn") or (cat == "Zs" and ch != " ") or ch in BLANK:
             out.append("?")
         else:
             out.append(ch)
@@ -42,6 +44,16 @@ def _scope(scope: str, home: str) -> str:
     return "project:" + _short(scope[len("project:"):], home) if scope.startswith("project:") else scope
 
 
+def _when(days, history) -> str:
+    if days is None:
+        return f"not used in the last {history} days"
+    if days == 0:
+        return "last used today"
+    if days == 1:
+        return "last used yesterday"
+    return f"last used {days} days ago"
+
+
 def render(rep: scan.Report, home: str, verbose: bool = False) -> str:
     I = risk.ICON
     c = rep.counts
@@ -50,6 +62,8 @@ def render(rep: scan.Report, home: str, verbose: bool = False) -> str:
     who = ", ".join(x for x in (acc.get("email"), acc.get("organization")) if x)
     out.append(f"Claude account on this computer user: {who or 'not logged in to Claude Code'}")
     out.append("(servers and rules belong to this computer user; claude.ai connectors to the Claude account)")
+    out.append(f"History: Claude Code keeps {rep.history_days} days of history (cleanupPeriodDays), "
+               f"so 'not used' means not in the last {rep.history_days} days")
     out.append("")
 
     out.append(f"MCP servers and connectors ({len(rep.servers)})")
@@ -59,10 +73,10 @@ def render(rep: scan.Report, home: str, verbose: bool = False) -> str:
         where = s.scope if s.scope.startswith(("claude.ai", "other")) else \
             f"{_scope(s.scope, home)}, {_short(s.source, home)}"
         if s.never_used_connector:
-            out.append(f"  ❓ {s.name}  ({where})  connected at some point, never used here")
+            out.append(f"  ❓ {s.name}  ({where})  connected at some point, not used in the last {rep.history_days} days")
             out.append(f"      do you still need it? If not, disconnect it: {scan.DISCONNECT_HINT}")
             continue
-        when = f"last used {s.days_unused} days ago" if s.days_unused is not None else "never used here"
+        when = _when(s.days_unused, rep.history_days)
         flag = "  💤 unused" if s in rep.unused else ""
         out.append(f"  {I[s.level]} {s.name}  ({where})  {when}{flag}")
         out.append(f"      {risk.PLAIN[s.level]}")
@@ -94,7 +108,7 @@ def render(rep: scan.Report, home: str, verbose: bool = False) -> str:
     out.append(f"Summary: {I[risk.RED]} {c[risk.RED]}  {I[risk.YELLOW]} {c[risk.YELLOW]}  "
                f"{I[risk.GREEN]} {c[risk.GREEN]}  {I[risk.UNKNOWN]} {c[risk.UNKNOWN]}   "
                f"🔑 {rep.secret_count} plain-text secrets   💤 {len(rep.unused)} unused "
-               f"(≥{rep.unused_days} days)   ❓ {len(rep.never_used)} never used")
+               f"(≥{rep.unused_days} days)   ❓ {len(rep.never_used)} connected, not used")
     if c[risk.RED] or rep.secret_count:
         out.append("Start with the 🔑 and 🔴 lines. Nothing was changed: Magen only looked.")
     elif rep.unused or rep.never_used:

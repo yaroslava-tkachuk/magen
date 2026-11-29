@@ -53,7 +53,8 @@ SUBCOMMANDS = {"git": {"push", "config", "clean", "reset", "rm", "filter-branch"
                "aws": set(), "gcloud": set(), "az": set(), "terraform": {"apply", "destroy"},
                "brew": {"install", "uninstall"}, "go": {"run", "install", "generate"},
                "docker": set(), "kubectl": set(), "heroku": set(), "vercel": set(), "fly": set()}
-WRAPPERS = {"command", "builtin", "nice", "ionice", "timeout", "stdbuf", "caffeinate", "time", "nohup"}
+WRAPPERS = {"command", "builtin", "nice", "ionice", "timeout", "stdbuf", "caffeinate", "time", "nohup",
+            "arch", "chroot", "flock", "unbuffer", "chrt", "taskset", "setsid", "doas", "sudo", "su"}
 
 
 def _words(name: str) -> list[str]:
@@ -83,7 +84,7 @@ def _program(words: list[str]) -> tuple[str, list[str]]:
     """Skip VAR=value prefixes and wrappers like `timeout 5`; return (program, rest)."""
     i = 0
     while i < len(words):
-        w = words[i].lstrip("\\")
+        w = words[i].lstrip("\\").strip("'\"")
         if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", w):
             i += 1
             continue
@@ -104,13 +105,21 @@ def _bash(arg: str) -> tuple[str, str]:
         return RED, "allows ANY shell command without asking"
     if any(c in cmd for c in (";", "&&", "||", "|", "`", "$(", ">", "<", "\n")):
         return RED, "chains several commands or redirects output, so it allows more than it looks"
-    prog, rest = _program(cmd.split())
+    words = cmd.split()
+    prog, rest = _program(words)
     if not prog:
         return RED, "allows ANY shell command without asking"
+    if "*" in prog or "?" in prog:
+        return RED, "a wildcard as the program matches almost any command"
     if prog in ANY_COMMAND:
         return RED, f"'{prog}' can run any other command, so this allows almost anything"
     if prog in RISKY:
         return RED, f"allows '{prog}' without asking"
+    # When in doubt: a risky program anywhere in the command (after wrappers we don't fully parse)
+    names = {re.sub(r"[\d.]+$", "", w.lstrip("\\").strip("'\"").rsplit("/", 1)[-1]) for w in words}
+    hidden = sorted((names & (RISKY | ANY_COMMAND)) - {prog})
+    if hidden and prog not in SUBCOMMANDS:
+        return RED, f"'{hidden[0]}' appears in the command, so it may run without asking"
     if prog in SUBCOMMANDS:
         if not rest or rest[0] == "*":
             return RED, f"allows every '{prog}' command, including risky ones"

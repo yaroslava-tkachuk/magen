@@ -33,6 +33,7 @@ class RuleReport:
     source: str
     level: str
     why: str
+    secret: bool = False
 
 
 @dataclass
@@ -42,12 +43,14 @@ class Report:
     files_read: list
     unused_days: int
     account: dict = field(default_factory=dict)
+    history_days: int = 30
 
     @property
     def counts(self):
         c = {risk.RED: 0, risk.YELLOW: 0, risk.GREEN: 0, risk.UNKNOWN: 0}
         for s in self.servers:
-            c[s.level] += 1
+            if not s.never_used_connector:      # ❓ has its own count
+                c[s.level] += 1
         for r in self.rules:
             if r.kind in ("allow", "setting"):
                 c[r.level] += 1
@@ -55,7 +58,7 @@ class Report:
 
     @property
     def secret_count(self):
-        return sum(len(s.secrets) for s in self.servers) + sum(1 for r in self.rules if r.why.startswith("🔑"))
+        return sum(len(s.secrets) for s in self.servers) + sum(1 for r in self.rules if r.secret)
 
     @property
     def unused(self):
@@ -85,15 +88,20 @@ def _days_since(ts: str, now: dt.datetime):
 
 def _connector_key(name: str) -> tuple[str, str]:
     """'claude.ai Gmail' -> ('claude_ai_Gmail', 'Gmail'): the key used in tool names, and a display name."""
-    key = re.sub(r"[^A-Za-z0-9_-]", "_", name)
-    shown = name[len("claude.ai "):] if name.startswith("claude.ai ") else name
+    key = re.sub(r"[^A-Za-z0-9_-]", "_", name.strip())
+    shown = re.sub(r"^claude\.ai\s*", "", name.strip()).strip()
     return key, shown
 
 
 def run(home: str, now: dt.datetime | None = None, unused_days: int = 30, extra_projects=()) -> Report:
     now = now or dt.datetime.now(dt.timezone.utc)
     servers, rules, read, data = sources.discover(home, extra_projects)
-    usage = sources.tool_usage(home)
+    usage = sources.tool_usage(home, now)
+    shown_names = {}
+    for n in sources.ever_connected(data):
+        k, shown = _connector_key(n)
+        if shown:
+            shown_names[k] = shown
 
     by_key: dict[str, list] = {}
     for tool_name, ts in usage.items():
@@ -113,12 +121,12 @@ def run(home: str, now: dt.datetime | None = None, unused_days: int = 30, extra_
         seen.add(key)
         tools = {t: (risk.tool_level(t), ts) for t, ts in items}
         scope = "claude.ai" if key.startswith("claude_ai_") else "other (seen in use)"
-        name = key[len("claude_ai_"):] if key.startswith("claude_ai_") else key
+        name = shown_names.get(key) or (key[len("claude_ai_"):].replace("_", " ") if key.startswith("claude_ai_") else key)
         reports.append(_server_report(name, scope, "Claude Code history", "remote", "", tools, [], now))
     # AC12: connectors connected at some point but never used here.
     for name in sources.ever_connected(data):
         key, shown = _connector_key(name)
-        if key in seen:
+        if key in seen or not shown:
             continue
         seen.add(key)
         r = _server_report(shown, "claude.ai", "~/.claude.json (ever connected)", "remote", "", {}, [], now)
@@ -127,19 +135,20 @@ def run(home: str, now: dt.datetime | None = None, unused_days: int = 30, extra_
 
     rule_reports = []
     for r in rules:
+        secret = r.secret
         if r.kind == "setting":
             level, why = r.level, r.why
         else:
             level, why = risk.rule_level(r.rule)
         shown = r.rule
-        if leaks.rule_has_secret(r.rule) or leaks.looks_secret("", r.rule):
+        if r.kind != "setting" and (leaks.rule_has_secret(r.rule) or leaks.looks_secret("", r.rule)):
             level, why = risk.RED, "🔑 contains a password or key in plain text (hidden here): remove this rule"
-            shown = _rule_without_secret(r.rule)
-        rule_reports.append(RuleReport(leaks.redact(shown), r.kind, r.source, level, leaks.redact(why)))
+            shown, secret = _rule_without_secret(r.rule), True
+        rule_reports.append(RuleReport(leaks.redact(shown), r.kind, r.source, level, leaks.redact(why), secret))
 
-    reports.sort(key=lambda x: (-risk.ORDER[x.level], x.never_used_connector, x.name.lower()))
+    reports.sort(key=lambda x: (x.never_used_connector, -risk.ORDER[x.level], x.name.lower()))
     rule_reports.sort(key=lambda x: (x.kind not in ("setting", "allow"), -risk.ORDER[x.level], x.rule))
-    return Report(reports, rule_reports, read, unused_days, sources.account(home, data))
+    return Report(reports, rule_reports, read, unused_days, sources.account(home, data), sources.history_days(home))
 
 
 def _rule_without_secret(rule: str) -> str:
@@ -182,7 +191,7 @@ def _scrub(x):
 def to_dict(rep: Report) -> dict:
     return _scrub({
         "summary": {**rep.counts, "plaintext_secrets": rep.secret_count, "unused": len(rep.unused),
-                    "never_used_connectors": len(rep.never_used)},
+                    "never_used_connectors": len(rep.never_used), "history_days": rep.history_days},
         "servers": [{"name": s.name, "scope": s.scope, "source": s.source, "transport": s.transport,
                      "target": s.target, "level": s.level, "last_used": s.last_used or None,
                      "days_unused": s.days_unused, "plaintext_secrets": s.secrets,

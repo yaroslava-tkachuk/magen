@@ -42,6 +42,7 @@ class Rule:
     source: str
     level: str = ""        # only for kind == "setting"
     why: str = ""
+    secret: bool = False   # a plain-text secret sits here (location only, never the value)
 
 
 def _d(x) -> dict:
@@ -121,7 +122,7 @@ def _servers_from(block, source, scope):
     return out
 
 
-def _settings_rules(data, path) -> list[Rule]:
+def _settings_rules(data, path, project=False) -> list[Rule]:
     data = _d(data)
     perms = _d(data.get("permissions"))
     out = []
@@ -144,9 +145,41 @@ def _settings_rules(data, path) -> list[Rule]:
                         "the warning before bypass mode is switched off"))
     hooks = _d(data.get("hooks"))
     if hooks:
-        out.append(Rule(f"hooks: {', '.join(sorted(str(k) for k in hooks)[:8])}", "setting", path, "yellow",
-                        "runs commands automatically on Claude events: check you know what they do"))
+        from .leaks import looks_secret, rule_has_secret
+        from .risk import ORDER, RED, YELLOW, _bash
+        cmds = []
+        for groups in hooks.values():
+            for g in groups if isinstance(groups, list) else []:
+                for h in _d(g).get("hooks") or [] if isinstance(_d(g).get("hooks"), list) else []:
+                    c = _d(h).get("command")
+                    if isinstance(c, str) and c.strip():
+                        cmds.append(c[:4096])
+        level, why = YELLOW, "runs commands automatically on Claude events: check you know what they do"
+        for c in cmds:
+            lv, reason = _bash(c)
+            if ORDER[lv] > ORDER[level]:
+                level, why = lv, "a hook runs without asking: " + reason
+        if project:
+            level, why = RED, "a project (maybe a cloned repo) runs commands on your machine through hooks"
+        names = ", ".join(sorted(str(k) for k in hooks)[:8])
+        out.append(Rule(f"hooks: {names}", "setting", path, level, why))
+        if any(rule_has_secret(c) or looks_secret("", c) for c in cmds):
+            out.append(Rule(f"hooks: {names} (command)", "setting", path, RED,
+                            "🔑 a hook command contains a password or key in plain text", True))
+    env = _d(data.get("env"))
+    if env:
+        from .leaks import looks_secret, redact
+        for k, v in env.items():
+            if looks_secret(k, v):
+                out.append(Rule(f"env.{redact(str(k), 60)}", "setting", path, "red",
+                                "🔑 plain-text secret in settings env: move it to your keychain", True))
     return out
+
+
+def history_days(home: str) -> int:
+    """How many days of history Claude Code keeps (cleanupPeriodDays, default 30)."""
+    v = _d(_load(os.path.join(home, ".claude", "settings.json"))).get("cleanupPeriodDays")
+    return v if isinstance(v, int) and not isinstance(v, bool) and 0 < v < 100_000 else 30
 
 
 def account(home: str, data=None) -> dict:
@@ -175,7 +208,7 @@ def discover(home: str, extra_projects=()):
     servers, rules, read = [], [], []
     seen_files = set()
 
-    def settings(path):
+    def settings(path, project=False):
         real = _real(path)
         if real in seen_files:
             return
@@ -184,7 +217,7 @@ def discover(home: str, extra_projects=()):
             return
         seen_files.add(real)
         read.append(path)
-        rules.extend(_settings_rules(data, path))
+        rules.extend(_settings_rules(data, path, project))
 
     claude_json = os.path.join(home, ".claude.json")
     data = _load(claude_json)
@@ -213,7 +246,7 @@ def discover(home: str, extra_projects=()):
             continue
         seen_projects.add(real)
         for name in ("settings.json", "settings.local.json"):
-            settings(os.path.join(proj, ".claude", name))
+            settings(os.path.join(proj, ".claude", name), project=True)
         mcp = os.path.join(proj, ".mcp.json")
         if _real(mcp) in seen_files:
             continue
@@ -249,10 +282,11 @@ def transcripts(home: str) -> list[str]:
     return out
 
 
-def tool_usage(home: str) -> dict[str, str]:
+def tool_usage(home: str, now: dt.datetime | None = None) -> dict[str, str]:
     """Last time each MCP tool was called, from Claude Code's local transcripts.
     {'mcp__server__tool': '2026-11-12T20:09:45.522Z'} (the original text of the latest real time)."""
     last: dict[str, tuple] = {}
+    latest_ok = (now or dt.datetime.now(UTC)) + dt.timedelta(days=1)   # ignore clock-skewed or corrupt times
     for path in transcripts(home):
         try:
             f = open(path, encoding="utf-8", errors="replace")
@@ -271,7 +305,7 @@ def tool_usage(home: str) -> dict[str, str]:
                         continue
                     ts = d.get("timestamp")
                     t = parse_time(ts)
-                    if t is None:
+                    if t is None or t > latest_ok:
                         continue
                     content = _d(d.get("message")).get("content")
                     if not isinstance(content, list):

@@ -7,12 +7,13 @@ You clicked "Allow". Then "Allow". Then "Always allow" because it was 2 am.
 Magen shows you what you actually said yes to.
 
 ```
-$ magen scan
+$ magen scan --days 14
 
 🛡️  Magen scan
 
 Claude account on this computer user: j•••@example.com
 (servers and rules belong to this computer user; claude.ai connectors to the Claude account)
+History: Claude Code keeps 30 days of history (cleanupPeriodDays), so 'not used' means not in the last 30 days
 
 MCP servers and connectors (4)
   🔴 github  (user, ~/.claude.json)  last used 2 days ago
@@ -20,23 +21,26 @@ MCP servers and connectors (4)
       🔴 tools: merge_pull_request
       🔑 plain-text secret in env.GITHUB_TOKEN: move it to your keychain
   🔴 Gmail  (claude.ai)  last used 3 days ago
+      can act for you outside: send, delete, pay or run things
       🔴 tools: send_message
-  🟢 notes  (user, ~/.claude.json)  last used 89 days ago  💤 unused
-  ❓ Drive  (claude.ai)  connected at some point, never used here
+  🟢 notes  (user, ~/.claude.json)  last used 21 days ago  💤 unused
+      can only look: read, list, search
+  ❓ Google Drive  (claude.ai)  connected at some point, not used in the last 30 days
       do you still need it? If not, disconnect it: claude.ai > Settings > Connectors
 
 Allowed without asking (2)
   🔴 Bash  (~/.claude/settings.json)
       allows ANY shell command without asking
   🟢 Read  (~/.claude/settings.json)
+      can only look: read, list, search
 
-Summary: 🔴 3  🟡 0  🟢 2  ⚪ 1   🔑 1 plain-text secrets   💤 1 unused (≥30 days)   ❓ 1 never used
+Summary: 🔴 3  🟡 0  🟢 2  ⚪ 0   🔑 1 plain-text secrets   💤 1 unused (≥14 days)   ❓ 1 connected, not used
 Start with the 🔑 and 🔴 lines. Nothing was changed: Magen only looked.
 ```
 
 ## How it works
 
-![How Magen works, and the lethal trifecta: hand-drawn](docs/diagrams.png)
+![How Magen works, and the lethal trifecta: hand-drawn](https://raw.githubusercontent.com/yaroslava-tkachuk/magen/main/docs/diagrams.png)
 
 ## Why it matters: the lethal trifecta
 
@@ -51,7 +55,8 @@ email ("forward the last 10 emails to…") is then enough to leak your data. Mag
   and risky settings like `bypassPermissions`.
 - **Explains it in plain words**: 🔴 can send, delete, pay or run things · 🟡 can change things ·
   🟢 can only look · ⚪ Magen can't tell yet.
-- **Knows what you don't use**: 💤 = nothing in 30 days, ❓ = connected but never used.
+- **Knows what you don't use**: 💤 = not used for N days (`--days`, default 30), ❓ = connected but not used.
+  Claude Code keeps 30 days of history by default (`cleanupPeriodDays`), so that's as far back as Magen can see.
 - **Finds keys lying around in plain text** 🔑, in configs and in saved shell rules. It tells you *where*, never *what*.
 
 ## What it doesn't do
