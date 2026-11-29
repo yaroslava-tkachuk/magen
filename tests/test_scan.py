@@ -72,7 +72,7 @@ def test_ac8_claude_ai_connectors_seen_in_use(home):
     gmail = by_name(scan.run(home, NOW))["Gmail"]
     assert gmail.scope == "claude.ai"
     assert gmail.level == "red"  # send_message
-    assert gmail.days_unused == 2  # Nov 26 10:00 -> Nov 29 00:00
+    assert gmail.days_unused == 3  # calendar days: Nov 26 -> Nov 29
 
 
 def test_ac9_writes_nothing(home, capsys):
@@ -104,3 +104,29 @@ def test_ac11_json(home, capsys):
     d = json.loads(capsys.readouterr().out)
     assert set(d) == {"summary", "servers", "rules", "files_read", "claude_account"}
     assert d["summary"]["plaintext_secrets"] == 2
+
+
+def test_ac12_never_used_connectors_are_asked_about(home, capsys):
+    import json as _json
+    p = os.path.join(home, ".claude.json")
+    d = _json.load(open(p))
+    d["claudeAiMcpEverConnected"] = ["claude.ai Gmail", "claude.ai Claude Docs", 5, ""]
+    write(p, d)
+    s = by_name(scan.run(home, NOW))
+    assert s["Claude Docs"].never_used_connector and s["Claude Docs"].scope == "claude.ai"
+    assert not s["Gmail"].never_used_connector                        # used: not asked, not shown twice
+    assert len([x for x in scan.run(home, NOW).servers if x.name == "Gmail"]) == 1
+    cli.main(["scan", "--home", home])
+    out = capsys.readouterr().out
+    assert "Claude Docs" in out and "do you still need it?" in out
+
+
+def test_ac13_risky_settings_are_reported(tmp_path, capsys):
+    h = str(tmp_path / "h")
+    write(os.path.join(h, ".claude", "settings.json"),
+          {"permissions": {"defaultMode": "bypassPermissions"}, "enableAllProjectMcpServers": True,
+           "hooks": {"PreToolUse": []}})
+    rules = {r.rule: r for r in scan.run(h, NOW).rules}
+    assert rules["defaultMode: bypassPermissions"].level == "red"
+    assert rules["enableAllProjectMcpServers: true"].level == "red"
+    assert rules["hooks: PreToolUse"].level == "yellow"

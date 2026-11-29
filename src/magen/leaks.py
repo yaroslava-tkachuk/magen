@@ -1,57 +1,120 @@
-"""Find secrets written in plain text in agent configs. Values are never returned or printed."""
+"""Find secrets written in plain text. Values are never returned or printed.
+
+Every regex here starts with a lookbehind or a literal, so it runs in linear time even on
+hostile megabyte-long strings (no ReDoS).
+"""
 
 from __future__ import annotations
 
+import math
 import re
 from urllib.parse import urlsplit  # parsing only: urllib.parse has no network code
 
-SECRET_NAME = re.compile(r"(api[_-]?key|apikey|token|secret|passw(or)?d|\bpat\b|auth|credential|private[_-]?key|bearer|cookie|session)",
-                         re.IGNORECASE)
-# Well-known key shapes.
-SECRET_SHAPE = re.compile(
-    r"(sk-ant-[A-Za-z0-9_-]{16,}|sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}"
-    r"|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|glpat-[A-Za-z0-9_-]{16,}"
-    r"|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]*)")
-BEARER = re.compile(r"(bearer|basic|token)\s+[A-Za-z0-9._~+/=-]{8,}", re.IGNORECASE)
-KV = re.compile(r"((?:api[_-]?key|apikey|token|secret|passw(?:or)?d|access[_-]?token|key|auth)\s*[=:]\s*)([^\s&'\"]{8,})",
-                re.IGNORECASE)
-USERINFO = re.compile(r"(://)[^/@\s]+@")
-REFERENCE = re.compile(r"^\$\{?[A-Za-z_][A-Za-z0-9_]*\}?$|^op://|^keychain:")  # ${VAR}, 1Password refs
 MASK = "•••"
-EMAIL = re.compile(r"([A-Za-z0-9._%+-])[A-Za-z0-9._%+-]*@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)")
+MAX_SHOW = 500        # longest string Magen ever shows
+MAX_SCAN = 20_000     # longest string Magen ever runs patterns on
+
+# Words in a *name* that mean "the value is a secret".
+SECRET_WORDS = {"key", "apikey", "token", "secret", "password", "passwd", "pass", "pwd", "pat",
+                "credential", "credentials", "privatekey", "bearer", "cookie", "authorization",
+                "dsn", "passphrase", "signature", "sig"}
+# Words in a name that mean "this is about a secret, not the secret itself".
+NOT_SECRET_WORDS = {"file", "path", "dir", "folder", "mode", "max", "min", "limit", "count", "size",
+                    "type", "name", "url", "enabled", "enable", "disable", "disabled", "id", "env", "var",
+                    "length", "ttl", "timeout", "header", "prefix", "format", "location", "store", "helper"}
+
+B = r"(?<![A-Za-z0-9_])"   # "starts here", so each pattern is tried once per word, not once per letter
+SECRET_SHAPE = re.compile(
+    B + r"(?:sk-ant-[A-Za-z0-9_-]{16,}|sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}"
+    r"|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|glpat-[A-Za-z0-9_-]{16,}"
+    r"|(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{10,}|npm_[A-Za-z0-9]{30,}|hf_[A-Za-z0-9]{30,}"
+    r"|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]*)")
+BEARER = re.compile(r"(?i)" + B + r"(bearer|basic|token)\s+([A-Za-z0-9._~+/=-]{8,})")
+KV = re.compile(r"(?i)" + B + r"((?:api[_-]?key|apikey|access[_-]?token|token|secret|passw(?:or)?d|pwd|pass|key|auth)"
+                r"\s*[=:]\s*[\"']?)([^\s&'\")]{4,})")
+DSN = re.compile(r"(?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]*://[^\s/:@]+:([^\s/@]+)@")
+EMAIL = re.compile(r"(?<![A-Za-z0-9._%+-])([A-Za-z0-9._%+-])[A-Za-z0-9._%+-]*@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)")
+USERINFO = re.compile(r"(://)[^/@\s]+@")
+REFERENCE = re.compile(r"\$\{[^}]*\}|\$[A-Za-z_][A-Za-z0-9_]*")
+OTHER_REF = re.compile(r"^(op|keychain|vault|secret|env)://|^keychain:", re.I)
+TOKENISH = re.compile(r"(?<![A-Za-z0-9+/=_-])[A-Za-z0-9+/=_-]{20,}")
+
+# Extra shapes that only appear in shell commands (allow rules are saved word for word).
+RULE_SECRET = re.compile(
+    r"(?i)(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key)[\w-]*\s*(?:=|:|\s)\s*[\"']?[^\s\"')*]{4,}"
+    r"|(?<!\S)-u\s+[^\s:]+:[^\s)]+"            # curl -u user:pass
+    r"|(?<!\S)-p(?=[^\s]*[A-Za-z])[^\s)]{3,}"  # mysql -pPASS
+    r"|sshpass\s+-p\s*\S+"
+    r"|(?<!\S)--pass(?:word)?[= ]\S+")
 
 
-def _random_looking(s: str) -> bool:
-    """A long token mixing letters and digits, like a key (e.g. in a URL path)."""
-    return (len(s) >= 24 and re.fullmatch(r"[A-Za-z0-9_-]+", s) is not None
-            and re.search(r"[A-Za-z]", s) is not None and re.search(r"\d", s) is not None)
+def _words(name: str) -> list[str]:
+    name = re.sub(r"([a-z])([A-Z])", r"\1_\2", name[:200])
+    return [w for w in re.split(r"[^A-Za-z]+", name.lower()) if w]
+
+
+def _entropy(s: str) -> float:
+    n = len(s)
+    return -sum(c / n * math.log2(c / n) for c in (s.count(ch) for ch in set(s)))
+
+
+def random_looking(s: str) -> bool:
+    """A long token mixing upper, lower and digits with high entropy: a key, not a name or a UUID."""
+    core = s.strip("=")
+    if len(core) < 20 or not re.fullmatch(r"[A-Za-z0-9+/_-]+", core):
+        return False
+    if core.startswith("/") or core.count("/") >= 3:   # a path, not a base64 key
+        return False
+    kinds = sum(bool(re.search(p, core)) for p in (r"[a-z]", r"[A-Z]", r"\d"))
+    return kinds == 3 and _entropy(core) >= 3.5
+
+
+def _is_path_or_number(v: str) -> bool:
+    return bool(re.fullmatch(r"[-+]?\d+(\.\d+)?", v)) or v.startswith(("/", "~/", "./", "../")) \
+        or bool(re.match(r"^[A-Za-z]:\\", v))
 
 
 def looks_secret(name, value) -> bool:
     if not isinstance(value, str):
         return False
-    v = value.strip()
-    if not v or REFERENCE.match(v):
+    v = value.strip()[:MAX_SCAN]
+    if not v or OTHER_REF.match(v):
         return False
-    if SECRET_SHAPE.search(v) or BEARER.search(v) or KV.search(v):
+    had_ref = bool(REFERENCE.search(v))
+    v2 = REFERENCE.sub("", v).strip()
+    if not v2:
+        return False
+    if DSN.search(v2) or SECRET_SHAPE.search(v2) or BEARER.search(v2) or KV.search(v2):
         return True
-    name = name if isinstance(name, str) else ""
-    if SECRET_NAME.search(name) and len(v) >= 8 and v.lower() not in ("true", "false", "none", "null"):
+    if had_ref or _is_path_or_number(v2) or v2.lower() in ("true", "false", "none", "null", "yes", "no"):
+        return False
+    words = set(_words(name)) if isinstance(name, str) else set()
+    if words & SECRET_WORDS and not words & NOT_SECRET_WORDS and len(v2) >= 6:
         return True
-    return False
+    return random_looking(v2)
+
+
+def rule_has_secret(rule: str) -> bool:
+    """Shell commands saved as allow rules often contain passwords in many shapes."""
+    if not isinstance(rule, str):
+        return False
+    r = REFERENCE.sub("", rule[:MAX_SCAN])
+    return bool(RULE_SECRET.search(r) or DSN.search(r) or SECRET_SHAPE.search(r) or BEARER.search(r)
+                or any(random_looking(m.group(0)) for m in TOKENISH.finditer(r)))
 
 
 def url_secrets(url: str) -> list[str]:
     found = []
     try:
-        parts = urlsplit(url)
+        parts = urlsplit(url[:MAX_SCAN])
+        password, username = parts.password, parts.username
     except ValueError:
         return ["url (could not be read)"]
-    if parts.password or (parts.username and "@" in parts.netloc):
+    if password or (username and "@" in parts.netloc):
         found.append("url (user:password in the address)")
-    if re.search(r"(^|&)[^=&]*(key|token|secret|sig|auth|password)[^=&]*=[^&]{8,}", parts.query, re.I):
+    if re.search(r"(?i)(?:^|&)[^=&]{0,60}(key|token|secret|sig|auth|password)[^=&]{0,60}=[^&]{8,}", parts.query):
         found.append("url (key in the query string)")
-    if any(SECRET_SHAPE.search(seg) or _random_looking(seg) for seg in parts.path.split("/")):
+    if any(SECRET_SHAPE.search(seg) or random_looking(seg) for seg in parts.path.split("/")):
         found.append("url (key in the path)")
     return found
 
@@ -67,13 +130,14 @@ def find_in_server(cfg) -> list[str]:
         if isinstance(block, dict):
             for k, v in block.items():
                 if looks_secret(k, v):
-                    found.append(f"{section}.{_safe_name(k)}")
+                    found.append(f"{section}.{redact(str(k), 60)}")
     cmd = cfg.get("command")
-    if isinstance(cmd, str) and any(looks_secret("", t) or SECRET_SHAPE.search(t) for t in [cmd] + cmd.split()):
-        found.append("command")
-    elif isinstance(cmd, str):
+    if isinstance(cmd, str):
         toks = cmd.split()
-        if any(SECRET_NAME.search(a) and a.startswith("-") and looks_secret(a, b) for a, b in zip(toks, toks[1:])):
+        if (any(looks_secret("", t) for t in toks)
+                or any(a.startswith("-") and "=" in a and looks_secret(*a.split("=", 1)) for a in toks)
+                or any(a.startswith("-") and looks_secret(a, b) for a, b in zip(toks, toks[1:]))
+                or any("=" in t and looks_secret(*t.split("=", 1)) for t in toks)):
             found.append("command")
     args = cfg.get("args")
     if isinstance(args, list):
@@ -85,7 +149,9 @@ def find_in_server(cfg) -> list[str]:
                 k, _, v = a.partition("=")
                 if looks_secret(k, v):
                     found.append(f"args[{i}]")
-                    continue
+                continue
+            if a.startswith("-"):
+                continue
             if looks_secret("", a) or (prev.startswith("-") and looks_secret(prev, a)):
                 found.append(f"args[{i}]")
     url = cfg.get("url")
@@ -94,18 +160,17 @@ def find_in_server(cfg) -> list[str]:
     return found
 
 
-def redact(text: str) -> str:
-    """Hide anything that looks like a secret in a string we are about to show."""
+def redact(text, limit: int = MAX_SHOW) -> str:
+    """Hide anything that looks like a secret or an email in a string we are about to show."""
     if not isinstance(text, str):
-        return ""
+        text = "" if text is None else str(text)
+    if len(text) > limit:
+        text = text[:limit] + "…"
     text = SECRET_SHAPE.sub(MASK, text)
+    text = DSN.sub(lambda m: m.group(0).replace(":" + m.group(1) + "@", ":" + MASK + "@"), text)
     text = BEARER.sub(lambda m: m.group(1) + " " + MASK, text)
     text = KV.sub(lambda m: m.group(1) + MASK, text)
     text = USERINFO.sub(r"\1" + MASK + "@", text)
-    text = EMAIL.sub(lambda m: m.group(1) + MASK + "@" + m.group(2), text)  # emails: screenshots get shared
-    text = re.sub(r"[A-Za-z0-9_-]{24,}", lambda m: MASK if _random_looking(m.group(0)) else m.group(0), text)
+    text = EMAIL.sub(lambda m: m.group(1) + MASK + "@" + m.group(2), text)  # screenshots get shared
+    text = TOKENISH.sub(lambda m: MASK if random_looking(m.group(0)) else m.group(0), text)
     return text
-
-
-def _safe_name(k) -> str:
-    return redact(str(k))[:60]

@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import datetime as dt
+import re
 from dataclasses import dataclass, field
 
 from . import leaks, risk, sources
+
+DISCONNECT_HINT = "claude.ai > Settings > Connectors"
 
 
 @dataclass
@@ -20,6 +23,7 @@ class ServerReport:
     last_used: str = ""
     days_unused: int | None = None
     secrets: list = field(default_factory=list)   # locations only, never values
+    never_used_connector: bool = False             # AC12: connected at some point, never used here
 
 
 @dataclass
@@ -45,17 +49,21 @@ class Report:
         for s in self.servers:
             c[s.level] += 1
         for r in self.rules:
-            if r.kind == "allow":
+            if r.kind in ("allow", "setting"):
                 c[r.level] += 1
         return c
 
     @property
     def secret_count(self):
-        return sum(len(s.secrets) for s in self.servers)
+        return sum(len(s.secrets) for s in self.servers) + sum(1 for r in self.rules if r.why.startswith("🔑"))
 
     @property
     def unused(self):
         return [s for s in self.servers if s.days_unused is not None and s.days_unused >= self.unused_days]
+
+    @property
+    def never_used(self):
+        return [s for s in self.servers if s.never_used_connector]
 
 
 def _split(tool_name: str):
@@ -65,16 +73,26 @@ def _split(tool_name: str):
 
 
 def _days_since(ts: str, now: dt.datetime):
-    try:
-        t = dt.datetime.fromisoformat(ts.replace("Z", "+00:00"))
-    except ValueError:
+    """Calendar days (UTC) since ts; None if ts isn't a time."""
+    t = sources.parse_time(ts)
+    if t is None:
         return None
-    return max(0, (now - t).days)
+    try:
+        return max(0, (now.astimezone(dt.timezone.utc).date() - t.date()).days)
+    except (ValueError, OverflowError):
+        return None
+
+
+def _connector_key(name: str) -> tuple[str, str]:
+    """'claude.ai Gmail' -> ('claude_ai_Gmail', 'Gmail'): the key used in tool names, and a display name."""
+    key = re.sub(r"[^A-Za-z0-9_-]", "_", name)
+    shown = name[len("claude.ai "):] if name.startswith("claude.ai ") else name
+    return key, shown
 
 
 def run(home: str, now: dt.datetime | None = None, unused_days: int = 30, extra_projects=()) -> Report:
     now = now or dt.datetime.now(dt.timezone.utc)
-    servers, rules, read = sources.discover(home, extra_projects)
+    servers, rules, read, data = sources.discover(home, extra_projects)
     usage = sources.tool_usage(home)
 
     by_key: dict[str, list] = {}
@@ -86,48 +104,93 @@ def run(home: str, now: dt.datetime | None = None, unused_days: int = 30, extra_
     for s in servers:
         tools = {t: (risk.tool_level(t), ts) for t, ts in by_key.get(s.key, [])}
         seen.add(s.key)
-        reports.append(_server_report(leaks.redact(s.name), s.scope, s.source, s.transport, s.target, tools,
+        reports.append(_server_report(s.name, s.scope, s.source, s.transport, s.target, tools,
                                       leaks.find_in_server(s.config), now))
     # Servers that are not in any local config but were used: claude.ai connectors, plugins.
     for key, items in sorted(by_key.items()):
         if key in seen:
             continue
+        seen.add(key)
         tools = {t: (risk.tool_level(t), ts) for t, ts in items}
         scope = "claude.ai" if key.startswith("claude_ai_") else "other (seen in use)"
         name = key[len("claude_ai_"):] if key.startswith("claude_ai_") else key
-        reports.append(_server_report(name, scope, "Claude Code transcripts", "remote", "", tools, [], now))
+        reports.append(_server_report(name, scope, "Claude Code history", "remote", "", tools, [], now))
+    # AC12: connectors connected at some point but never used here.
+    for name in sources.ever_connected(data):
+        key, shown = _connector_key(name)
+        if key in seen:
+            continue
+        seen.add(key)
+        r = _server_report(shown, "claude.ai", "~/.claude.json (ever connected)", "remote", "", {}, [], now)
+        r.never_used_connector = True
+        reports.append(r)
 
     rule_reports = []
     for r in rules:
-        level, why = risk.rule_level(r.rule)
-        if leaks.looks_secret("", r.rule):
-            level, why = risk.RED, "contains what looks like a secret in plain text"
-        rule_reports.append(RuleReport(leaks.redact(r.rule), r.kind, r.source, level, leaks.redact(why)))
+        if r.kind == "setting":
+            level, why = r.level, r.why
+        else:
+            level, why = risk.rule_level(r.rule)
+        shown = r.rule
+        if leaks.rule_has_secret(r.rule) or leaks.looks_secret("", r.rule):
+            level, why = risk.RED, "🔑 contains a password or key in plain text (hidden here): remove this rule"
+            shown = _rule_without_secret(r.rule)
+        rule_reports.append(RuleReport(leaks.redact(shown), r.kind, r.source, level, leaks.redact(why)))
 
-    reports.sort(key=lambda x: (-risk.ORDER[x.level], x.name.lower()))
-    rule_reports.sort(key=lambda x: (x.kind != "allow", -risk.ORDER[x.level], x.rule))
-    return Report(reports, rule_reports, read, unused_days, sources.account(home))
+    reports.sort(key=lambda x: (-risk.ORDER[x.level], x.never_used_connector, x.name.lower()))
+    rule_reports.sort(key=lambda x: (x.kind not in ("setting", "allow"), -risk.ORDER[x.level], x.rule))
+    return Report(reports, rule_reports, read, unused_days, sources.account(home, data))
+
+
+def _rule_without_secret(rule: str) -> str:
+    """Show only the tool and program of a rule that holds a secret: 'Bash(mysql …)'."""
+    m = re.match(r"([A-Za-z_][\w*-]*)\(?", rule)
+    tool = m.group(1) if m else "rule"
+    if tool == "Bash":
+        prog, _ = risk._program(re.sub(r"^Bash\(|\)$", "", rule).split()[:20])
+        return f"Bash({prog or '?'} …)"
+    return f"{tool}(…)"
 
 
 def _server_report(name, scope, source, transport, target, tools, secrets, now):
-    last = max((ts for _, ts in tools.values()), default="")
+    def r(x):
+        return leaks.redact(x)
+    tools = {r(t): (l, ts) for t, (l, ts) in tools.items()}
+    last, best = "", None
+    for _, ts in tools.values():
+        t = sources.parse_time(ts)
+        if t is not None and (best is None or t > best):
+            best, last = t, ts
     level = risk.worst(l for l, _ in tools.values())
     if secrets:
         level = risk.RED  # a key in plain text is red no matter what the tools do
-    return ServerReport(name, scope, source, transport, target, level, tools, last,
+    return ServerReport(r(name), r(scope), r(source), r(transport), r(target), level, tools, last,
                         _days_since(last, now) if last else None, secrets)
 
 
+def _scrub(x):
+    """Every string that leaves Magen goes through redact (JSON included)."""
+    if isinstance(x, str):
+        return leaks.redact(x)
+    if isinstance(x, dict):
+        return {_scrub(k): _scrub(v) for k, v in x.items()}
+    if isinstance(x, (list, tuple)):
+        return [_scrub(v) for v in x]
+    return x
+
+
 def to_dict(rep: Report) -> dict:
-    return {
-        "summary": {**rep.counts, "plaintext_secrets": rep.secret_count, "unused": len(rep.unused)},
+    return _scrub({
+        "summary": {**rep.counts, "plaintext_secrets": rep.secret_count, "unused": len(rep.unused),
+                    "never_used_connectors": len(rep.never_used)},
         "servers": [{"name": s.name, "scope": s.scope, "source": s.source, "transport": s.transport,
                      "target": s.target, "level": s.level, "last_used": s.last_used or None,
                      "days_unused": s.days_unused, "plaintext_secrets": s.secrets,
+                     "never_used_connector": s.never_used_connector,
                      "tools": {t: {"level": l, "last_used": ts} for t, (l, ts) in sorted(s.tools.items())}}
                     for s in rep.servers],
         "rules": [{"rule": r.rule, "kind": r.kind, "source": r.source, "level": r.level, "why": r.why}
                   for r in rep.rules],
         "files_read": rep.files_read,
         "claude_account": rep.account,
-    }
+    })

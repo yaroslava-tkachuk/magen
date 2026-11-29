@@ -5,5 +5,5 @@ build/
 dist/
 .pytest_cache/
 .DS_Store
-# private notes, not part of the repo
+# local files
 MEDIUM_IDEAS.md

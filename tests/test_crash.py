@@ -221,3 +221,20 @@ def test_account_email_masked_everywhere(tmp_path, capsys):
     out = run_all(h, capsys)
     assert "someone.private" not in out
     assert "s\u2022\u2022\u2022@example.com" in out or "s•••@example.com" in out
+
+
+# ---------- 7. Nothing personal hides in the repo's images (phone photos carry GPS) ----------
+
+def test_repo_images_have_no_metadata():
+    import struct
+    for img in (SRC.parent.parent / "docs").rglob("*"):
+        if img.suffix.lower() in (".jpg", ".jpeg", ".heic", ".tif", ".tiff"):
+            raise AssertionError(f"{img.name}: use PNG with metadata stripped")
+        if img.suffix.lower() != ".png":
+            continue
+        b, i, chunks = img.read_bytes(), 8, set()
+        while i < len(b):
+            n, = struct.unpack(">I", b[i:i + 4])
+            chunks.add(b[i + 4:i + 8].decode("latin1"))
+            i += 12 + n
+        assert not chunks & {"eXIf", "tEXt", "iTXt", "zTXt", "tIME"}, f"{img.name} has metadata: {chunks}"

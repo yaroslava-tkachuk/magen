@@ -5,23 +5,41 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import re
 import sys
+import unicodedata
 
 from . import __version__, leaks, risk, scan
 
-# Control characters (escape codes, bells, carriage returns, C1 codes) could rewrite the
-# user's terminal if a config or transcript contains them. Nothing from a file reaches the
-# terminal without going through clean().
-_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2066-\u2069]")
+MAX_LINE = 2000
 
 
 def clean(text) -> str:
-    return _CONTROL.sub("?", leaks.redact(str(text)))
+    """Nothing from a file reaches the terminal without this: secrets and emails masked, and every
+    control, format, invisible or line-breaking character (escape codes, bidi tricks, newlines that
+    could forge report lines, lone surrogates) replaced with '?'."""
+    text = leaks.redact(str(text), MAX_LINE)
+    text = text.encode("utf-8", "replace").decode("utf-8", "replace")
+    out = []
+    for ch in text:
+        cat = unicodedata.category(ch)
+        if ch == "️":                       # emoji variation selector: harmless, keeps our icons
+            out.append(ch)
+        elif cat in ("Cc", "Cf", "Zl", "Zp", "Cs", "Co", "Cn") or (cat == "Zs" and ch != " "):
+            out.append("?")
+        else:
+            out.append(ch)
+    return "".join(out)
 
 
 def _short(path: str, home: str) -> str:
-    return "~" + path[len(home):] if path.startswith(home) else path
+    home = home.rstrip(os.sep)
+    if path == home:
+        return "~"
+    return "~" + path[len(home):] if path.startswith(home + os.sep) else path
+
+
+def _scope(scope: str, home: str) -> str:
+    return "project:" + _short(scope[len("project:"):], home) if scope.startswith("project:") else scope
 
 
 def render(rep: scan.Report, home: str, verbose: bool = False) -> str:
@@ -31,16 +49,21 @@ def render(rep: scan.Report, home: str, verbose: bool = False) -> str:
     acc = rep.account or {}
     who = ", ".join(x for x in (acc.get("email"), acc.get("organization")) if x)
     out.append(f"Claude account on this computer user: {who or 'not logged in to Claude Code'}")
-    out.append("(MCP servers and rules belong to this computer user; claude.ai connectors to the Claude account)")
+    out.append("(servers and rules belong to this computer user; claude.ai connectors to the Claude account)")
     out.append("")
 
     out.append(f"MCP servers and connectors ({len(rep.servers)})")
     if not rep.servers:
         out.append("  none found")
     for s in rep.servers:
-        when = (f"last used {s.days_unused} days ago" if s.days_unused is not None else "never used here")
+        where = s.scope if s.scope.startswith(("claude.ai", "other")) else \
+            f"{_scope(s.scope, home)}, {_short(s.source, home)}"
+        if s.never_used_connector:
+            out.append(f"  ❓ {s.name}  ({where})  connected at some point, never used here")
+            out.append(f"      do you still need it? If not, disconnect it: {scan.DISCONNECT_HINT}")
+            continue
+        when = f"last used {s.days_unused} days ago" if s.days_unused is not None else "never used here"
         flag = "  💤 unused" if s in rep.unused else ""
-        where = s.scope if s.scope.startswith(("claude.ai", "other")) else f"{s.scope}, {_short(s.source, home)}"
         out.append(f"  {I[s.level]} {s.name}  ({where})  {when}{flag}")
         out.append(f"      {risk.PLAIN[s.level]}")
         reds = sorted(t for t, (l, _) in s.tools.items() if l == risk.RED)
@@ -53,14 +76,14 @@ def render(rep: scan.Report, home: str, verbose: bool = False) -> str:
                 out.append(f"        {I[l]} {t}  {ts[:10]}")
     out.append("")
 
-    allow = [r for r in rep.rules if r.kind == "allow"]
+    allow = [r for r in rep.rules if r.kind in ("setting", "allow")]
     out.append(f"Allowed without asking ({len(allow)})")
     if not allow:
         out.append("  none")
     for r in allow:
         out.append(f"  {I[r.level]} {r.rule}  ({_short(r.source, home)})")
         out.append(f"      {r.why}")
-    others = [r for r in rep.rules if r.kind != "allow"]
+    others = [r for r in rep.rules if r.kind in ("ask", "deny")]
     if others and verbose:
         out.append("")
         out.append("Ask / deny rules")
@@ -71,13 +94,24 @@ def render(rep: scan.Report, home: str, verbose: bool = False) -> str:
     out.append(f"Summary: {I[risk.RED]} {c[risk.RED]}  {I[risk.YELLOW]} {c[risk.YELLOW]}  "
                f"{I[risk.GREEN]} {c[risk.GREEN]}  {I[risk.UNKNOWN]} {c[risk.UNKNOWN]}   "
                f"🔑 {rep.secret_count} plain-text secrets   💤 {len(rep.unused)} unused "
-               f"(≥{rep.unused_days} days)")
+               f"(≥{rep.unused_days} days)   ❓ {len(rep.never_used)} never used")
     if c[risk.RED] or rep.secret_count:
-        out.append("Start with the 🔴 and 🔑 lines. Nothing was changed: Magen only looked.")
+        out.append("Start with the 🔑 and 🔴 lines. Nothing was changed: Magen only looked.")
+    elif rep.unused or rep.never_used:
+        out.append("No red flags. Have a look at the 💤 and ❓ ones. Nothing was changed: Magen only looked.")
     else:
         out.append("Looking good. Nothing was changed: Magen only looked.")
     out.append("")
     return "\n".join(clean(line) for line in out)
+
+
+def _quiet_broken_pipe():
+    """`magen scan | head` closes the pipe early: stop quietly instead of printing a traceback."""
+    try:
+        fd = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(fd, sys.stdout.fileno())
+    except (OSError, ValueError):
+        pass
 
 
 def main(argv=None) -> int:
@@ -97,9 +131,14 @@ def main(argv=None) -> int:
         return 0
     rep = scan.run(a.home, unused_days=a.days, extra_projects=[os.path.abspath(x) for x in a.project])
     if a.json:
-        print(json.dumps(scan.to_dict(rep), indent=2, ensure_ascii=True))  # ascii: no raw control codes
+        text = json.dumps(scan.to_dict(rep), indent=2, ensure_ascii=True)  # ascii: no raw control codes
     else:
-        print(render(rep, a.home, a.verbose))
+        text = render(rep, a.home, a.verbose)
+    try:
+        print(text)
+        sys.stdout.flush()
+    except BrokenPipeError:
+        _quiet_broken_pipe()
     return 0
 
 

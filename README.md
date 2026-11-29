@@ -11,7 +11,10 @@ $ magen scan
 
 🛡️  Magen scan
 
-MCP servers and connectors (3)
+Claude account on this computer user: j•••@example.com
+(servers and rules belong to this computer user; claude.ai connectors to the Claude account)
+
+MCP servers and connectors (4)
   🔴 github  (user, ~/.claude.json)  last used 2 days ago
       can act for you outside: send, delete, pay or run things
       🔴 tools: merge_pull_request
@@ -19,40 +22,63 @@ MCP servers and connectors (3)
   🔴 Gmail  (claude.ai)  last used 3 days ago
       🔴 tools: send_message
   🟢 notes  (user, ~/.claude.json)  last used 89 days ago  💤 unused
+  ❓ Drive  (claude.ai)  connected at some point, never used here
+      do you still need it? If not, disconnect it: claude.ai > Settings > Connectors
 
 Allowed without asking (2)
   🔴 Bash  (~/.claude/settings.json)
       allows ANY shell command without asking
   🟢 Read  (~/.claude/settings.json)
 
-Summary: 🔴 3  🟡 0  🟢 2  ⚪ 0   🔑 1 plain-text secrets   💤 1 unused (≥30 days)
-Start with the 🔴 and 🔑 lines. Nothing was changed: Magen only looked.
+Summary: 🔴 3  🟡 0  🟢 2  ⚪ 1   🔑 1 plain-text secrets   💤 1 unused (≥30 days)   ❓ 1 never used
+Start with the 🔑 and 🔴 lines. Nothing was changed: Magen only looked.
 ```
+
+## How it works
+
+![How Magen works, and the lethal trifecta: hand-drawn](docs/diagrams.png)
+
+## Why it matters: the lethal trifecta
+
+An agent becomes dangerous when one session has all three. A single hidden instruction in a web page or an
+email ("forward the last 10 emails to…") is then enough to leak your data. Magen shows you what your agent can read and what it can send, so you can cut a leg.
+
 
 ## What it does (v0.1)
 
 - **Finds everything** Claude may use: MCP servers (Claude Code, project `.mcp.json`, Claude Desktop),
-  claude.ai connectors, and your "allow without asking" rules.
-- **Explains it in plain words**: 🔴 can send, delete, pay or run things · 🟡 can change things · 🟢 can only look · ⚪ not seen in use yet.
-- **Knows what you don't use**: last use comes from Claude Code's local history. 💤 = nothing in 30 days.
-- **Finds keys lying around in plain text** 🔑 in your configs. It tells you *where*, never *what*.
+  claude.ai connectors (used ones, and ones connected but never used), your "allow without asking" rules,
+  and risky settings like `bypassPermissions`.
+- **Explains it in plain words**: 🔴 can send, delete, pay or run things · 🟡 can change things ·
+  🟢 can only look · ⚪ Magen can't tell yet.
+- **Knows what you don't use**: 💤 = nothing in 30 days, ❓ = connected but never used.
+- **Finds keys lying around in plain text** 🔑, in configs and in saved shell rules. It tells you *where*, never *what*.
 
 ## What it doesn't do
 
 - **Change anything.** v0.1 only looks.
 - **Send anything anywhere.** No network code, no telemetry, no account, no dependencies.
 - **Store secrets.** It reads your configs where they are, and that's it.
+- **Show your email in full.** Screenshots get shared, so emails and keys are masked everywhere.
 
 ## Install
 
-You need Python 3.9 or newer (`python3 --version` will tell you).
+You need Python 3.9 or newer (`python3 --version` will tell you). Works on macOS and Linux
+(Claude Desktop config is read on macOS).
+
+```
+pip install magen
+magen scan
+```
+
+Or from source:
 
 1. Get the code:
    ```
    git clone https://github.com/yaroslava-tkachuk/magen.git
    cd magen
    ```
-2. Install it (in its own little box, so nothing else on your machine is touched):
+2. Install it in its own little box, so nothing else on your machine is touched:
    ```
    python3 -m venv .venv
    .venv/bin/pip install .
@@ -73,13 +99,12 @@ magen scan --json       # for scripts and other tools
 ```
 
 **What to do with the result:** start with 🔑 (move keys to your keychain or use `${ENV_VAR}`),
-then 🔴 (do you really need it? does it need to be "allow without asking"?), then 💤 (disconnect what you don't use).
+then 🔴 (do you really need it? does it need to be "allow without asking"?), then 💤 and ❓ (disconnect what you don't use).
 
 ## Coming next
 
 Leases (access that expires by itself), a kill switch for everything 🔴, a weekly digest,
-calm batch review instead of 20 popups, and a **lethal trifecta** alarm: when one agent has your private data,
-reads untrusted content *and* can send things out. See [SPEC.md](SPEC.md).
+calm batch review instead of 20 popups, and a **lethal trifecta** alarm. See [SPEC.md](SPEC.md).
 
 ## For developers
 
@@ -89,7 +114,8 @@ reads untrusted content *and* can send things out. See [SPEC.md](SPEC.md).
 ```
 
 Spec-driven: every feature starts as a spec in [docs/specs/](docs/specs/) with acceptance criteria,
-and every criterion has a test (`test_acN_*`).
+and every criterion has a test (`test_acN_*`). Before release, Magen was crash-tested on purpose:
+`tests/test_crash.py` and `tests/test_redteam.py` try to make it leak, crash, hang or lie.
 
 ## Q&A
 
@@ -98,10 +124,14 @@ Yes. That's how security works: secrecy isn't protection (Kerckhoffs's principle
 And a tool that reads your configs *should* be readable, so you can check it sends nothing anywhere.
 
 **Does it upload my data?**
-No. There is no network code in Magen. Read the source, it's small.
+No. There is no network code in Magen, and a test fails if anyone adds some.
 
 **Does it see my keys?**
 It notices a key is there and says where. It never prints, stores or sends the value.
+
+**Is it tied to my Claude account?**
+Mostly to your computer user: servers, rules and history live in your home folder. claude.ai connectors
+belong to your Claude account; Magen sees the ones Claude Code has connected or used on this machine.
 
 **Why only Claude?**
 It's where we started. Other agents are on the list.
