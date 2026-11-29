@@ -57,13 +57,12 @@ def _when(days, history) -> str:
 def render(rep: scan.Report, home: str, verbose: bool = False) -> str:
     I = risk.ICON
     c = rep.counts
-    out = ["", "🛡️  Magen scan", ""]
+    out = ["", "Magen scan", ""]
     acc = rep.account or {}
     who = ", ".join(x for x in (acc.get("email"), acc.get("organization")) if x)
-    out.append(f"Claude account on this computer user: {who or 'not logged in to Claude Code'}")
-    out.append("(servers and rules belong to this computer user; claude.ai connectors to the Claude account)")
-    out.append(f"History: Claude Code keeps {rep.history_days} days of history (cleanupPeriodDays), "
-               f"so 'not used' means not in the last {rep.history_days} days")
+    out.append(f"Claude account: {who or 'not logged in to Claude Code'}")
+    out.append("(servers and rules belong to this computer user, claude.ai connectors to the Claude account)")
+    out.append(f"History: Claude Code keeps {rep.history_days} days of history (cleanupPeriodDays)")
     out.append("")
 
     out.append(f"MCP servers and connectors ({len(rep.servers)})")
@@ -73,21 +72,21 @@ def render(rep: scan.Report, home: str, verbose: bool = False) -> str:
         where = s.scope if s.scope.startswith(("claude.ai", "other")) else \
             f"{_scope(s.scope, home)}, {_short(s.source, home)}"
         if s.never_used_connector:
-            out.append(f"  ❓ {s.name}  ({where})  connected at some point, not used in the last {rep.history_days} days")
-            out.append(f"      do you still need it? If not, disconnect it: {scan.DISCONNECT_HINT}")
+            out.append(f"  [ask]    {s.name}  ({where})  connected at some point, not used in the last {rep.history_days} days")
+            out.append(f"           do you still need it? If not, disconnect it: {scan.DISCONNECT_HINT}")
             continue
         when = _when(s.days_unused, rep.history_days)
-        flag = "  💤 unused" if s in rep.unused else ""
+        flag = "  (unused)" if s in rep.unused else ""
         out.append(f"  {I[s.level]} {s.name}  ({where})  {when}{flag}")
-        out.append(f"      {risk.PLAIN[s.level]}")
+        out.append(f"           {risk.PLAIN[s.level]}")
         reds = sorted(t for t, (l, _) in s.tools.items() if l == risk.RED)
         if reds:
-            out.append(f"      🔴 tools: {', '.join(reds)}")
+            out.append(f"           risky tools: {', '.join(reds)}")
         for loc in s.secrets:
-            out.append(f"      🔑 plain-text secret in {loc}: move it to your keychain")
+            out.append(f"           secret in plain text in {loc}: move it to your keychain")
         if verbose:
             for t, (l, ts) in sorted(s.tools.items()):
-                out.append(f"        {I[l]} {t}  {ts[:10]}")
+                out.append(f"             {I[l]} {t}  {ts[:10]}")
     out.append("")
 
     allow = [r for r in rep.rules if r.kind in ("setting", "allow")]
@@ -96,7 +95,7 @@ def render(rep: scan.Report, home: str, verbose: bool = False) -> str:
         out.append("  none")
     for r in allow:
         out.append(f"  {I[r.level]} {r.rule}  ({_short(r.source, home)})")
-        out.append(f"      {r.why}")
+        out.append(f"           {r.why}")
     others = [r for r in rep.rules if r.kind in ("ask", "deny")]
     if others and verbose:
         out.append("")
@@ -105,14 +104,13 @@ def render(rep: scan.Report, home: str, verbose: bool = False) -> str:
             out.append(f"  {r.kind}: {r.rule}  ({_short(r.source, home)})")
     out.append("")
 
-    out.append(f"Summary: {I[risk.RED]} {c[risk.RED]}  {I[risk.YELLOW]} {c[risk.YELLOW]}  "
-               f"{I[risk.GREEN]} {c[risk.GREEN]}  {I[risk.UNKNOWN]} {c[risk.UNKNOWN]}   "
-               f"🔑 {rep.secret_count} plain-text secrets   💤 {len(rep.unused)} unused "
-               f"(≥{rep.unused_days} days)   ❓ {len(rep.never_used)} connected, not used")
+    out.append(f"Summary: red {c[risk.RED]}, yellow {c[risk.YELLOW]}, green {c[risk.GREEN]}, "
+               f"unclear {c[risk.UNKNOWN]} | secrets {rep.secret_count} | unused {len(rep.unused)} "
+               f"({rep.unused_days}+ days) | connected, not used {len(rep.never_used)}")
     if c[risk.RED] or rep.secret_count:
-        out.append("Start with the 🔑 and 🔴 lines. Nothing was changed: Magen only looked.")
+        out.append("Start with the secrets, then the red lines. Nothing was changed: Magen only looked.")
     elif rep.unused or rep.never_used:
-        out.append("No red flags. Have a look at the 💤 and ❓ ones. Nothing was changed: Magen only looked.")
+        out.append("No red flags. Have a look at the unused ones. Nothing was changed: Magen only looked.")
     else:
         out.append("Looking good. Nothing was changed: Magen only looked.")
     out.append("")

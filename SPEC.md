@@ -1,4 +1,4 @@
-# Magen 🛡️ (מגן, "shield"): spec v0.1 (draft)
+# Magen (מגן, "shield"): spec v0.1 (draft)
 
 *Started 2026-11-29 by Yaroslava Tkachuk.*
 
@@ -37,7 +37,7 @@ Any prompt injection in (2) can then make the agent leak (1) through (3).
 |---|---|---|---|
 | 1 | Inventory | Lists every MCP server, connector and allow-rule Claude has | MVP |
 | 2 | Explain | Translates each one into plain language: read / write / send / delete | MVP |
-| 3 | Risk score | 🟢 read-only · 🟡 write · 🔴 send, delete, pay, run commands | MVP |
+| 3 | Risk score | green read-only, yellow write, red send, delete, pay, run commands | MVP |
 | 4 | Last used | From Claude's local transcripts: when each tool was last called; flags "unused for N days" | MVP |
 | 6 | Digest | Weekly (configurable) summary: new grants, unused ones, red ones | MVP |
 | 7 | Kill switch | `magen kill --red` disables all red-level servers at once (with backup, reversible) | MVP |
@@ -67,7 +67,7 @@ Any prompt injection in (2) can then make the agent leak (1) through (3).
   (macOS Keychain, Windows Credential Manager, Linux Secret Service) through one interface, e.g. Python `keyring`.
   Optional adapters later: 1Password CLI (`op`), Bitwarden.
 - **Feature #12 (MVP): plaintext secret finder.** MCP configs often hold API keys in plain text (`env: {API_KEY: ...}`).
-  `magen scan` flags them 🔴 and suggests moving them to the keychain. Values are never printed, only "found a key in X".
+  `magen scan` flags them red and suggests moving them to the keychain. Values are never printed, only "found a key in X".
 
 ## 7. CLI (MVP)
 
@@ -76,7 +76,7 @@ magen scan              # inventory: everything, grouped by source, with risk co
 magen explain <name>    # plain-language: what this server/rule can do
 magen unused [--days 30]# not used in N days
 magen digest            # the weekly summary (also: magen digest --schedule weekly)
-magen kill --red        # disable all 🔴 (backup first; `magen restore` undoes)
+magen kill --red        # disable all red (backup first; `magen restore` undoes)
 magen restore           # bring back what kill/revoke disabled
 ```
 
@@ -85,9 +85,9 @@ v0.3: `magen trifecta`, `magen log`.
 
 ## 8. Risk rules (first version)
 
-- 🔴 **red**: send/post/publish, delete/trash, payments, shell (`Bash(*)` allow-rules), write to external services, broad wildcards (`mcp__*`).
-- 🟡 **yellow**: create/update/edit, write local files.
-- 🟢 **green**: read/list/get/search.
+- **red**: send/post/publish, delete/trash, payments, shell (`Bash(*)` allow-rules), write to external services, broad wildcards (`mcp__*`).
+- **yellow**: create/update/edit, write local files.
+- **green**: read/list/get/search.
 - Rules come from tool names and descriptions first; a small hand-made table for known connectors (Gmail, google Drive, GitHub, Slack, …).
 
 ## 9. Out of scope for v1

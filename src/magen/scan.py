@@ -49,7 +49,7 @@ class Report:
     def counts(self):
         c = {risk.RED: 0, risk.YELLOW: 0, risk.GREEN: 0, risk.UNKNOWN: 0}
         for s in self.servers:
-            if not s.never_used_connector:      # ❓ has its own count
+            if not s.never_used_connector:      # "connected, not used" has its own count
                 c[s.level] += 1
         for r in self.rules:
             if r.kind in ("allow", "setting"):
@@ -142,7 +142,7 @@ def run(home: str, now: dt.datetime | None = None, unused_days: int = 30, extra_
             level, why = risk.rule_level(r.rule)
         shown = r.rule
         if r.kind != "setting" and (leaks.rule_has_secret(r.rule) or leaks.looks_secret("", r.rule)):
-            level, why = risk.RED, "🔑 contains a password or key in plain text (hidden here): remove this rule"
+            level, why = risk.RED, "secret: contains a password or key in plain text (hidden here), remove this rule"
             shown, secret = _rule_without_secret(r.rule), True
         rule_reports.append(RuleReport(leaks.redact(shown), r.kind, r.source, level, leaks.redact(why), secret))
 

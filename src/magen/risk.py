@@ -6,7 +6,7 @@ import re
 
 RED, YELLOW, GREEN, UNKNOWN = "red", "yellow", "green", "unknown"
 ORDER = {RED: 3, UNKNOWN: 2, YELLOW: 1, GREEN: 0}
-ICON = {RED: "🔴", YELLOW: "🟡", GREEN: "🟢", UNKNOWN: "⚪"}
+ICON = {RED: "[red]   ", YELLOW: "[yellow]", GREEN: "[green] ", UNKNOWN: "[?]     "}
 
 # Verbs found in tool names. Checked red first, then yellow, then green.
 RED_WORDS = {"send", "reply", "forward", "post", "publish", "share", "delete", "trash", "remove", "rm",
