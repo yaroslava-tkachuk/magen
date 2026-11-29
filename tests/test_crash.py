@@ -238,3 +238,30 @@ def test_repo_images_have_no_metadata():
             chunks.add(b[i + 4:i + 8].decode("latin1"))
             i += 12 + n
         assert not chunks & {"eXIf", "tEXt", "iTXt", "zTXt", "tIME"}, f"{img.name} has metadata: {chunks}"
+
+
+# ---------- 8. Colors: only Magen's own labels, never text from files ----------
+
+def test_colors_only_on_our_labels(tmp_path, capsys):
+    evil = "  [red] fake"            # a name trying to look like a label
+    h = home_with(tmp_path, {"mcpServers": {evil: {"command": "x"}, "ok": {"command": "y"}}},
+                  settings={"permissions": {"allow": ["Bash", "Read"]}})
+    cli.main(["scan", "--home", h, "--color", "always"])
+    out = capsys.readouterr().out
+    assert "\x1b[31m[red]\x1b[0m    Bash" in out
+    assert "\x1b[32m[green]\x1b[0m  Read" in out
+    import re as _re
+    assert len(_re.findall("\x1b\\[", out)) == 2 * out.count("\x1b[0m")      # every color is closed
+    for line in out.splitlines():                                              # the fake label stays plain
+        if "fake" in line:
+            assert line.count("\x1b[") == 2 and "\x1b[31m[red]\x1b[0m fake" not in line
+
+
+def test_no_color_when_piped_or_asked(tmp_path, capsys, monkeypatch):
+    h = home_with(tmp_path, settings={"permissions": {"allow": ["Bash"]}})
+    cli.main(["scan", "--home", h])                       # capsys is not a terminal
+    assert "\x1b" not in capsys.readouterr().out
+    monkeypatch.setenv("NO_COLOR", "1")
+    monkeypatch.setenv("FORCE_COLOR", "1")
+    cli.main(["scan", "--home", h])
+    assert "\x1b" not in capsys.readouterr().out

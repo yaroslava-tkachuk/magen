@@ -1,10 +1,12 @@
-# Magen
-
-**מגן** (*magen*) is Hebrew for *shield*.
+# Magen מגן
 
 You gave your AI agent access to your email, your files, your shell.
 You clicked "Allow". Then "Allow". Then "Always allow" because it was 2 am.
 Magen shows you what you actually said yes to.
+
+![magen scan output: red, yellow, green labels](https://raw.githubusercontent.com/yaroslava-tkachuk/magen/main/docs/example.svg)
+
+<details><summary>Same output as text</summary>
 
 ```
 $ magen scan --days 14
@@ -37,6 +39,8 @@ Allowed without asking (2)
 Summary: red 3, yellow 0, green 2, unclear 0 | secrets 1 | unused 1 (14+ days) | connected, not used 1
 Start with the secrets, then the red lines. Nothing was changed: Magen only looked.
 ```
+
+</details>
 
 ## How it works
 
@@ -101,6 +105,7 @@ magen scan -v           # every single tool, with risk and last use
 magen scan --days 14    # call things unused after 14 days, not 30
 magen scan --project .  # also look at this project folder
 magen scan --json       # for scripts and other tools
+magen scan --color never  # no colors (also: NO_COLOR=1); colors are on only in a terminal
 ```
 
 **What to do with the result:** start with the secrets (move keys to your keychain or use `${ENV_VAR}`),

@@ -5,12 +5,19 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import unicodedata
 
 from . import __version__, leaks, risk, scan
 
 MAX_LINE = 2000
+# Colors for Magen's own words only (applied after clean(), at fixed positions, never to file text).
+ANSI = {"red": "\x1b[31m", "yellow": "\x1b[33m", "green": "\x1b[32m", "?": "\x1b[90m", "ask": "\x1b[36m",
+        "unclear": "\x1b[90m"}
+RESET = "\x1b[0m"
+_LABEL = re.compile(r"^(  )\[(red|yellow|green|\?|ask)\]")
+_SUMMARY_WORD = re.compile(r"(?<=[ :])(red|yellow|green|unclear)(?= \d)")
 # Letters that render as nothing: a server named with them would be invisible.
 BLANK = set("\u115f\u1160\u3164\uffa0\u2800\u180e\u17b4\u17b5\u034f")
 
@@ -31,6 +38,30 @@ def clean(text) -> str:
         else:
             out.append(ch)
     return "".join(out)
+
+
+def colorize(text: str) -> str:
+    """Color the level labels at the start of report lines and the summary words."""
+    out = []
+    for line in text.split("\n"):
+        line = _LABEL.sub(lambda m: m.group(1) + ANSI[m.group(2)] + "[" + m.group(2) + "]" + RESET, line)
+        if line.startswith("Summary: "):
+            line = _SUMMARY_WORD.sub(lambda m: ANSI[m.group(1)] + m.group(1) + RESET, line)
+        out.append(line)
+    return "\n".join(out)
+
+
+def use_color(choice: str, stream) -> bool:
+    if choice == "always":
+        return True
+    if choice == "never" or os.environ.get("NO_COLOR"):
+        return False
+    if os.environ.get("FORCE_COLOR"):
+        return True
+    try:
+        return stream.isatty() and os.environ.get("TERM") != "dumb"
+    except (AttributeError, ValueError):
+        return False
 
 
 def _short(path: str, home: str) -> str:
@@ -135,6 +166,8 @@ def main(argv=None) -> int:
     s.add_argument("--days", type=int, default=30, help="call a server unused after N days (default 30)")
     s.add_argument("--verbose", "-v", action="store_true", help="show every tool")
     s.add_argument("--project", action="append", default=[], help="also scan this project folder")
+    s.add_argument("--color", choices=("auto", "always", "never"), default="auto",
+                   help="color the labels (default: auto, only in a terminal; NO_COLOR is respected)")
     s.add_argument("--home", default=os.path.expanduser("~"), help=argparse.SUPPRESS)
     a = p.parse_args(argv)
 
@@ -146,6 +179,8 @@ def main(argv=None) -> int:
         text = json.dumps(scan.to_dict(rep), indent=2, ensure_ascii=True)  # ascii: no raw control codes
     else:
         text = render(rep, a.home, a.verbose)
+        if use_color(a.color, sys.stdout):
+            text = colorize(text)
     try:
         print(text)
         sys.stdout.flush()
