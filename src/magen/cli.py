@@ -135,6 +135,12 @@ def render(rep: scan.Report, home: str, verbose: bool = False) -> str:
             out.append(f"  {r.kind}: {r.rule}  ({_short(r.source, home)})")
     out.append("")
 
+    if rep.skipped:
+        out.append(f"Skipped, not regular files ({len(rep.skipped)})")
+        for p, k in rep.skipped:
+            out.append(f"  [?]      {_short(p, home)}  is {k}, not a file: not read. Was this you?")
+        out.append("")
+
     out.append(f"Summary: red {c[risk.RED]}, yellow {c[risk.YELLOW]}, green {c[risk.GREEN]}, "
                f"unclear {c[risk.UNKNOWN]} | secrets {rep.secret_count} | unused {len(rep.unused)} "
                f"({rep.unused_days}+ days) | connected, not used {len(rep.never_used)}")

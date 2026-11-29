@@ -105,7 +105,7 @@ def test_ac10_broken_files_do_not_crash(tmp_path):
 def test_ac11_json(home, capsys):
     cli.main(["scan", "--home", home, "--json"])
     d = json.loads(capsys.readouterr().out)
-    assert set(d) == {"summary", "servers", "rules", "files_read", "claude_account"}
+    assert set(d) == {"summary", "servers", "rules", "files_read", "claude_account", "skipped"}
     assert d["summary"]["plaintext_secrets"] == 2
 
 
@@ -169,3 +169,23 @@ def test_ac17_history_window(tmp_path, capsys):
     assert scan.run(h, NOW).history_days == 90
     cli.main(["scan", "--home", h])
     assert "90 days of history" in capsys.readouterr().out
+
+
+def test_ac18_non_regular_files_are_reported(tmp_path, capsys):
+    h = str(tmp_path / "h")
+    proj = str(tmp_path / "proj")
+    write(os.path.join(h, ".claude.json"), {"projects": {proj: {}}})
+    os.makedirs(proj)
+    os.mkfifo(os.path.join(proj, ".mcp.json"))                          # a pipe pretending to be a config
+    os.makedirs(os.path.join(h, ".claude", "settings.json"))            # a folder where a file should be
+    os.makedirs(os.path.join(h, ".claude", "projects", "p"))
+    os.mkfifo(os.path.join(h, ".claude", "projects", "p", "s.jsonl"))   # a pipe pretending to be history
+    rep = scan.run(h, NOW)
+    kinds = {os.path.basename(p): k for p, k in rep.skipped}
+    assert kinds == {".mcp.json": "a pipe", "settings.json": "a folder", "s.jsonl": "a pipe"}
+    cli.main(["scan", "--home", h])
+    out = capsys.readouterr().out
+    assert "Skipped, not regular files (3)" in out and "is a pipe, not a file: not read. Was this you?" in out
+    cli.main(["scan", "--home", h, "--json"])
+    import json as _json
+    assert len(_json.loads(capsys.readouterr().out)["skipped"]) == 3

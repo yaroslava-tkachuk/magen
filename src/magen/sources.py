@@ -56,6 +56,32 @@ def _regular_file(path: str) -> bool:
         return False
 
 
+def kind_of(path: str) -> str:
+    """What a non-regular 'file' really is, in plain words."""
+    try:
+        m = os.stat(path).st_mode
+    except (OSError, ValueError):
+        return "not readable"
+    if stat.S_ISFIFO(m):
+        return "a pipe"
+    if stat.S_ISDIR(m):
+        return "a folder"
+    if stat.S_ISCHR(m) or stat.S_ISBLK(m):
+        return "a device"
+    if stat.S_ISSOCK(m):
+        return "a socket"
+    return "not a regular file"
+
+
+def _odd(path: str) -> bool:
+    """Exists, but is not a regular file: a pipe, folder, device or socket where a file should be."""
+    try:
+        return os.path.lexists(path) and not _regular_file(path) and not (
+            os.path.islink(path) and not os.path.exists(path))   # a dangling link is just missing
+    except (OSError, ValueError):
+        return False
+
+
 def _load(path: str):
     """JSON from a regular file, or None. Never blocks on pipes/devices, never raises."""
     if not _regular_file(path):
@@ -205,14 +231,21 @@ def ever_connected(data) -> list[str]:
 
 def discover(home: str, extra_projects=()):
     """Everything Magen can see. Returns (servers, rules, files_read, claude_json_data)."""
-    servers, rules, read = [], [], []
+    servers, rules, read, skipped = [], [], [], []
     seen_files = set()
+
+    def load(path):
+        if _odd(path):
+            if path not in skipped:
+                skipped.append(path)
+            return None
+        return _load(path)
 
     def settings(path, project=False):
         real = _real(path)
         if real in seen_files:
             return
-        data = _load(path)
+        data = load(path)
         if data is None:
             return
         seen_files.add(real)
@@ -220,7 +253,7 @@ def discover(home: str, extra_projects=()):
         rules.extend(_settings_rules(data, path, project))
 
     claude_json = os.path.join(home, ".claude.json")
-    data = _load(claude_json)
+    data = load(claude_json)
     projects = [p for p in extra_projects if isinstance(p, str)]
     if data is not None:
         read.append(claude_json)
@@ -250,21 +283,21 @@ def discover(home: str, extra_projects=()):
         mcp = os.path.join(proj, ".mcp.json")
         if _real(mcp) in seen_files:
             continue
-        d = _load(mcp)
+        d = load(mcp)
         if d is not None:
             seen_files.add(_real(mcp))
             read.append(mcp)
             servers += _servers_from(_d(d).get("mcpServers"), mcp, f"project:{proj}")
 
     desktop = os.path.join(home, "Library", "Application Support", "Claude", "claude_desktop_config.json")
-    d = _load(desktop)
+    d = load(desktop)
     if d is not None:
         read.append(desktop)
         servers += _servers_from(_d(d).get("mcpServers"), desktop, "desktop")
-    return servers, rules, read, data
+    return servers, rules, read, data, skipped
 
 
-def transcripts(home: str) -> list[str]:
+def transcripts(home: str, skipped=None) -> list[str]:
     """All Claude Code transcripts, including subagents' (projects/<p>/<session>/subagents/*.jsonl)."""
     root = os.path.join(home, ".claude", "projects")
     out = []
@@ -277,6 +310,8 @@ def transcripts(home: str) -> list[str]:
                     p = os.path.join(dirpath, f)
                     if _regular_file(p):
                         out.append(p)
+                    elif skipped is not None and _odd(p):
+                        skipped.append(p)
     except (OSError, RecursionError):
         pass
     return out

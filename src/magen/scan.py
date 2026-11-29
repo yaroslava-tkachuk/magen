@@ -44,6 +44,7 @@ class Report:
     unused_days: int
     account: dict = field(default_factory=dict)
     history_days: int = 30
+    skipped: list = field(default_factory=list)   # (path, kind): not regular files, not read
 
     @property
     def counts(self):
@@ -99,7 +100,8 @@ def _connector_key(name: str) -> tuple[str, str]:
 
 def run(home: str, now: dt.datetime | None = None, unused_days: int = 30, extra_projects=()) -> Report:
     now = now or dt.datetime.now(dt.timezone.utc)
-    servers, rules, read, data = sources.discover(home, extra_projects)
+    servers, rules, read, data, skipped = sources.discover(home, extra_projects)
+    sources.transcripts(home, skipped)
     usage = sources.tool_usage(home, now)
     shown_names = {}
     for n in sources.ever_connected(data):
@@ -152,7 +154,9 @@ def run(home: str, now: dt.datetime | None = None, unused_days: int = 30, extra_
 
     reports.sort(key=lambda x: (x.never_used_connector, -risk.ORDER[x.level], x.name.lower()))
     rule_reports.sort(key=lambda x: (x.kind not in ("setting", "allow"), -risk.ORDER[x.level], x.rule))
-    return Report(reports, rule_reports, read, unused_days, sources.account(home, data), sources.history_days(home))
+    odd = [(p, sources.kind_of(p)) for p in dict.fromkeys(skipped)]
+    return Report(reports, rule_reports, read, unused_days, sources.account(home, data), sources.history_days(home),
+                  odd)
 
 
 def _rule_without_secret(rule: str) -> str:
@@ -205,5 +209,6 @@ def to_dict(rep: Report) -> dict:
         "rules": [{"rule": r.rule, "kind": r.kind, "source": r.source, "level": r.level, "why": r.why}
                   for r in rep.rules],
         "files_read": rep.files_read,
+        "skipped": [{"path": p, "is": k} for p, k in rep.skipped],
         "claude_account": rep.account,
     })
