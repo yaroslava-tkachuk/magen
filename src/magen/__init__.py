@@ -1,3 +1,3 @@
 """Magen: a shield for your AI agent's permissions."""
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"

@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="947" height="649" viewBox="0 0 947 649">
+<rect width="100%" height="100%" rx="8" fill="#0d1117"/>
+<g font-family="Menlo, Consolas, &apos;DejaVu Sans Mono&apos;, monospace" font-size="14" xml:space="preserve">
+<text x="20" y="35"><tspan fill="#e6edf3">$&#160;magen&#160;scan&#160;--days&#160;14</tspan></text>
+<text x="20" y="56"></text>
+<text x="20" y="77"><tspan fill="#e6edf3">Magen&#160;scan</tspan></text>
+<text x="20" y="98"></text>
+<text x="20" y="119"><tspan fill="#e6edf3">Claude&#160;account:&#160;j•••@example.com</tspan></text>
+<text x="20" y="140"><tspan fill="#e6edf3">(servers&#160;and&#160;rules&#160;belong&#160;to&#160;this&#160;computer&#160;user,&#160;claude.ai&#160;connectors&#160;to&#160;the&#160;Claude&#160;account)</tspan></text>
+<text x="20" y="161"><tspan fill="#e6edf3">History:&#160;Claude&#160;Code&#160;keeps&#160;30&#160;days&#160;of&#160;history&#160;(cleanupPeriodDays)</tspan></text>
+<text x="20" y="182"></text>
+<text x="20" y="203"><tspan fill="#e6edf3">MCP&#160;servers&#160;and&#160;connectors&#160;(4)</tspan></text>
+<text x="20" y="224"><tspan fill="#e6edf3">&#160;&#160;</tspan><tspan fill="#ff7b72">[red]</tspan><tspan fill="#e6edf3">&#160;&#160;&#160;&#160;github&#160;&#160;(user,&#160;~/.claude.json)&#160;&#160;last&#160;used&#160;2&#160;days&#160;ago</tspan></text>
+<text x="20" y="245"><tspan fill="#e6edf3">&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;can&#160;act&#160;for&#160;you&#160;outside:&#160;send,&#160;delete,&#160;pay&#160;or&#160;run&#160;things</tspan></text>
+<text x="20" y="266"><tspan fill="#e6edf3">&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;risky&#160;tools:&#160;merge_pull_request</tspan></text>
+<text x="20" y="287"><tspan fill="#e6edf3">&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;secret&#160;in&#160;plain&#160;text&#160;in&#160;env.GITHUB_TOKEN:&#160;move&#160;it&#160;to&#160;your&#160;keychain</tspan></text>
+<text x="20" y="308"><tspan fill="#e6edf3">&#160;&#160;</tspan><tspan fill="#ff7b72">[red]</tspan><tspan fill="#e6edf3">&#160;&#160;&#160;&#160;Gmail&#160;&#160;(claude.ai)&#160;&#160;last&#160;used&#160;3&#160;days&#160;ago</tspan></text>
+<text x="20" y="329"><tspan fill="#e6edf3">&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;can&#160;act&#160;for&#160;you&#160;outside:&#160;send,&#160;delete,&#160;pay&#160;or&#160;run&#160;things</tspan></text>
+<text x="20" y="350"><tspan fill="#e6edf3">&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;risky&#160;tools:&#160;send_message</tspan></text>
+<text x="20" y="371"><tspan fill="#e6edf3">&#160;&#160;</tspan><tspan fill="#3fb950">[green]</tspan><tspan fill="#e6edf3">&#160;&#160;notes&#160;&#160;(user,&#160;~/.claude.json)&#160;&#160;last&#160;used&#160;21&#160;days&#160;ago&#160;&#160;(unused)</tspan></text>
+<text x="20" y="392"><tspan fill="#e6edf3">&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;can&#160;only&#160;look:&#160;read,&#160;list,&#160;search</tspan></text>
+<text x="20" y="413"><tspan fill="#e6edf3">&#160;&#160;</tspan><tspan fill="#79c0ff">[ask]</tspan><tspan fill="#e6edf3">&#160;&#160;&#160;&#160;Google&#160;Drive&#160;&#160;(claude.ai)&#160;&#160;connected&#160;at&#160;some&#160;point,&#160;not&#160;used&#160;in&#160;the&#160;last&#160;30&#160;days</tspan></text>
+<text x="20" y="434"><tspan fill="#e6edf3">&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;do&#160;you&#160;still&#160;need&#160;it?&#160;If&#160;not,&#160;disconnect&#160;it:&#160;claude.ai&#160;&gt;&#160;Settings&#160;&gt;&#160;Connectors</tspan></text>
+<text x="20" y="455"></text>
+<text x="20" y="476"><tspan fill="#e6edf3">Allowed&#160;without&#160;asking&#160;(2)</tspan></text>
+<text x="20" y="497"><tspan fill="#e6edf3">&#160;&#160;</tspan><tspan fill="#ff7b72">[red]</tspan><tspan fill="#e6edf3">&#160;&#160;&#160;&#160;Bash&#160;&#160;(~/.claude/settings.json)</tspan></text>
+<text x="20" y="518"><tspan fill="#e6edf3">&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;allows&#160;ANY&#160;shell&#160;command&#160;without&#160;asking</tspan></text>
+<text x="20" y="539"><tspan fill="#e6edf3">&#160;&#160;</tspan><tspan fill="#3fb950">[green]</tspan><tspan fill="#e6edf3">&#160;&#160;Read&#160;&#160;(~/.claude/settings.json)</tspan></text>
+<text x="20" y="560"><tspan fill="#e6edf3">&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;can&#160;only&#160;look:&#160;read,&#160;list,&#160;search</tspan></text>
+<text x="20" y="581"></text>
+<text x="20" y="602"><tspan fill="#e6edf3">Summary:&#160;</tspan><tspan fill="#ff7b72">red</tspan><tspan fill="#e6edf3">&#160;3,&#160;</tspan><tspan fill="#d29922">yellow</tspan><tspan fill="#e6edf3">&#160;0,&#160;</tspan><tspan fill="#3fb950">green</tspan><tspan fill="#e6edf3">&#160;2,&#160;</tspan><tspan fill="#8b949e">unclear</tspan><tspan fill="#e6edf3">&#160;0&#160;|&#160;secrets&#160;1&#160;|&#160;unused&#160;1&#160;(14+&#160;days)&#160;|&#160;connected,&#160;not&#160;used&#160;1</tspan></text>
+<text x="20" y="623"><tspan fill="#e6edf3">Start&#160;with&#160;the&#160;secrets,&#160;then&#160;the&#160;red&#160;lines.&#160;Nothing&#160;was&#160;changed:&#160;Magen&#160;only&#160;looked.</tspan></text>
+</g>
+</svg>

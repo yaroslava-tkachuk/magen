@@ -1,10 +1,12 @@
-# Magen
-
-**מגן** (*magen*) is Hebrew for *shield*.
+# Magen מגן
 
 You gave your AI agent access to your email, your files, your shell.
 You clicked "Allow". Then "Allow". Then "Always allow" because it was 2 am.
 Magen shows you what you actually said yes to.
+
+![magen scan output: red, yellow, green labels](https://raw.githubusercontent.com/yaroslava-tkachuk/magen/main/docs/example.svg)
+
+<details><summary>Same output as text</summary>
 
 ```
 $ magen scan --days 14
@@ -38,6 +40,8 @@ Summary: red 3, yellow 0, green 2, unclear 0 | secrets 1 | unused 1 (14+ days) |
 Start with the secrets, then the red lines. Nothing was changed: Magen only looked.
 ```
 
+</details>
+
 ## How it works
 
 ![How Magen works, and the lethal trifecta: hand-drawn](https://raw.githubusercontent.com/yaroslava-tkachuk/magen/main/docs/diagrams.png)
@@ -54,9 +58,10 @@ email ("forward the last 10 emails to…") is then enough to leak your data. Mag
   claude.ai connectors (used ones, and ones connected but never used), your "allow without asking" rules,
   and risky settings like `bypassPermissions`.
 - **Explains it in plain words**: red can send, delete, pay or run things, yellow can change things,
-  green can only look, `[?]` Magen can't tell yet.
+  green can only look, `[?]` Magen hasn't seen what its tools do yet (not used in the history it can see).
 - **Knows what you don't use**: `(unused)` = not used for N days (`--days`, default 30), `[ask]` = connected but not used.
-  Claude Code keeps 30 days of history by default (`cleanupPeriodDays`), so that's as far back as Magen can see.
+  Claude Code deletes its history after 30 days by default (`cleanupPeriodDays`), so that's as far back as Magen can see.
+  Want it to see further? Set `"cleanupPeriodDays": 365` in `~/.claude/settings.json` and Magen picks it up.
 - **Finds keys lying around in plain text**, in configs and in saved shell rules. It tells you *where*, never *what*.
 
 ## What it doesn't do
@@ -101,6 +106,7 @@ magen scan -v           # every single tool, with risk and last use
 magen scan --days 14    # call things unused after 14 days, not 30
 magen scan --project .  # also look at this project folder
 magen scan --json       # for scripts and other tools
+magen scan --color never  # no colors (also: NO_COLOR=1); colors are on only in a terminal
 ```
 
 **What to do with the result:** start with the secrets (move keys to your keychain or use `${ENV_VAR}`),
@@ -119,30 +125,34 @@ calm batch review instead of 20 popups, and a **lethal trifecta** alarm. See [SP
 ```
 
 Spec-driven: every feature starts as a spec in [docs/specs/](docs/specs/) with acceptance criteria,
-and every criterion has a test (`test_acN_*`). Before release, Magen was crash-tested on purpose:
+and every criterion has a test (`test_acN_*`). Before release, Magen was crash-tested:
 `tests/test_crash.py` and `tests/test_redteam.py` try to make it leak, crash, hang or lie.
 
 ## Q&A
 
-**Is it safe that a security tool is open source?**
-Yes. That's how security works: secrecy isn't protection (Kerckhoffs's principle). Signal, OpenSSL, gitleaks are all open.
-And a tool that reads your configs *should* be readable, so you can check it sends nothing anywhere.
+1. **Is it safe that a security tool is open source?**
+   Yes. That's how security works: secrecy isn't protection (Kerckhoffs's principle). Signal, OpenSSL, gitleaks are all open. And a tool that reads your configs *should* be readable, so you can check it sends nothing anywhere.
 
-**Does it upload my data?**
-No. There is no network code in Magen, and a test fails if anyone adds some.
+2. **Does it upload my data?**
+   No. There is no network code in Magen, and a test fails if anyone adds some.
 
-**Does it see my keys?**
-It notices a key is there and says where. It never prints, stores or sends the value.
+3. **Does it see my keys?**
+   It notices a key is there and says where. It never prints, stores or sends the value.
 
-**Is it tied to my Claude account?**
-Mostly to your computer user: servers, rules and history live in your home folder. claude.ai connectors
-belong to your Claude account; Magen sees the ones Claude Code has connected or used on this machine.
+4. **Is it tied to my Claude account?**
+   Mostly to your computer user: servers, rules and history live in your home folder. claude.ai connectors belong to your Claude account; Magen sees the ones Claude Code has connected or used on this machine.
 
-**Why only Claude?**
-It's where we started. Other agents are on the list.
+5. **Why only Claude?**
+   It's where we started. Other agents are on the list.
 
-**Something's wrong or missing?**
-Open an issue, or write to me.
+6. **Why does it only see 30 days back?**
+   Claude Code deletes its history after `cleanupPeriodDays` (30 by default), and Magen only reads what's on your disk. Set it higher in `~/.claude/settings.json` and Magen sees further. Anything with no use in that window is marked `(unused)`.
+
+7. **Why does it sometimes say `[?]`?**
+   Magen judges a server by the names of its tools, and learns them from history. To ask a server directly, it would have to start it, and Magen never runs anything. So a server nobody used lately stays `[?]`.
+
+8. **Something's wrong or missing?**
+   Open an issue, or write to me.
 
 ## Contact
 

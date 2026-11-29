@@ -26,7 +26,7 @@ GREEN_WORDS = {"get", "list", "read", "search", "fetch", "query", "find", "view"
 PLAIN = {RED: "can act for you outside: send, delete, pay or run things",
          YELLOW: "can change things: create, edit, move",
          GREEN: "can only look: read, list, search",
-         UNKNOWN: "not sure: Magen can't tell yet what it can do"}
+         UNKNOWN: "not sure what it can do: its tools weren't used in the history Magen can see, or their names don't say"}
 
 # Claude Code built-in tools in permission rules.
 BUILTIN = {"Read": GREEN, "Glob": GREEN, "Grep": GREEN, "LS": GREEN, "TodoWrite": GREEN,
