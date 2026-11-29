@@ -62,7 +62,11 @@ class Report:
 
     @property
     def unused(self):
-        return [s for s in self.servers if s.days_unused is not None and s.days_unused >= self.unused_days]
+        """Last use N+ days ago, or no use at all in the history window when that window covers N days
+        (60 days unused looks the same as 31 once Claude Code has deleted the older history)."""
+        return [s for s in self.servers if not s.never_used_connector and (
+            (s.days_unused is not None and s.days_unused >= self.unused_days)
+            or (s.days_unused is None and self.history_days >= self.unused_days))]
 
     @property
     def never_used(self):

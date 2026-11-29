@@ -69,6 +69,17 @@ Any prompt injection in (2) can then make the agent leak (1) through (3).
 - **Feature #12 (MVP): plaintext secret finder.** MCP configs often hold API keys in plain text (`env: {API_KEY: ...}`).
   `magen scan` flags them red and suggests moving them to the keychain. Values are never printed, only "found a key in X".
 
+## 6c. Ideas for v0.2 (from questions on launch night)
+
+- **Last-seen notebook.** Claude Code deletes history after `cleanupPeriodDays` (default 30). Each scan, Magen
+  writes the last use of every tool to `~/.magen/last_seen.json` (no secrets, names and dates only), so its memory
+  grows past Claude's window: "last used 74 days ago" instead of "not used in the last 30 days".
+  First feature that writes; it writes only inside `~/.magen/`, and the no-writes test becomes "writes only there".
+- **Know a server's tools without running it.** Check whether Claude keeps a local cache of each MCP server's
+  tool list; if it does, read it, so `[?]` becomes a real level. Unknown yet, to be checked, not assumed.
+- **Opt-in `magen scan --probe`.** Starts servers on purpose to list their tools, only when asked, with a clear warning.
+  Never the default: the default promise stays "runs nothing, no network".
+
 ## 7. CLI (MVP)
 
 ```

@@ -48,7 +48,10 @@ def test_ac4_last_use_and_worst_tool(home):
 
 def test_ac5_unused(home):
     rep = scan.run(home, NOW, unused_days=30)
-    assert [x.name for x in rep.unused] == ["notes"]
+    # notes: last used Sep 1; db, files, pass: configured, no use in the 30 days of history
+    assert sorted(x.name for x in rep.unused) == ["db", "files", "notes", "pass"]
+    assert "Gmail" not in [x.name for x in rep.unused] and "github" not in [x.name for x in rep.unused]
+    # asking for 100 days: history only covers 30, so only a known last use 100+ days ago counts
     assert scan.run(home, NOW, unused_days=100).unused == []
 
 
