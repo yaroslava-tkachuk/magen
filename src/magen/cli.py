@@ -5,9 +5,19 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 
-from . import __version__, risk, scan
+from . import __version__, leaks, risk, scan
+
+# Control characters (escape codes, bells, carriage returns, C1 codes) could rewrite the
+# user's terminal if a config or transcript contains them. Nothing from a file reaches the
+# terminal without going through clean().
+_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2066-\u2069]")
+
+
+def clean(text) -> str:
+    return _CONTROL.sub("?", leaks.redact(str(text)))
 
 
 def _short(path: str, home: str) -> str:
@@ -18,6 +28,11 @@ def render(rep: scan.Report, home: str, verbose: bool = False) -> str:
     I = risk.ICON
     c = rep.counts
     out = ["", "🛡️  Magen scan", ""]
+    acc = rep.account or {}
+    who = ", ".join(x for x in (acc.get("email"), acc.get("organization")) if x)
+    out.append(f"Claude account on this computer user: {who or 'not logged in to Claude Code'}")
+    out.append("(MCP servers and rules belong to this computer user; claude.ai connectors to the Claude account)")
+    out.append("")
 
     out.append(f"MCP servers and connectors ({len(rep.servers)})")
     if not rep.servers:
@@ -62,7 +77,7 @@ def render(rep: scan.Report, home: str, verbose: bool = False) -> str:
     else:
         out.append("Looking good. Nothing was changed: Magen only looked.")
     out.append("")
-    return "\n".join(out)
+    return "\n".join(clean(line) for line in out)
 
 
 def main(argv=None) -> int:
@@ -82,7 +97,7 @@ def main(argv=None) -> int:
         return 0
     rep = scan.run(a.home, unused_days=a.days, extra_projects=[os.path.abspath(x) for x in a.project])
     if a.json:
-        print(json.dumps(scan.to_dict(rep), indent=2, ensure_ascii=False))
+        print(json.dumps(scan.to_dict(rep), indent=2, ensure_ascii=True))  # ascii: no raw control codes
     else:
         print(render(rep, a.home, a.verbose))
     return 0

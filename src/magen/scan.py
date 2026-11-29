@@ -37,6 +37,7 @@ class Report:
     rules: list
     files_read: list
     unused_days: int
+    account: dict = field(default_factory=dict)
 
     @property
     def counts(self):
@@ -85,7 +86,7 @@ def run(home: str, now: dt.datetime | None = None, unused_days: int = 30, extra_
     for s in servers:
         tools = {t: (risk.tool_level(t), ts) for t, ts in by_key.get(s.key, [])}
         seen.add(s.key)
-        reports.append(_server_report(s.name, s.scope, s.source, s.transport, s.target, tools,
+        reports.append(_server_report(leaks.redact(s.name), s.scope, s.source, s.transport, s.target, tools,
                                       leaks.find_in_server(s.config), now))
     # Servers that are not in any local config but were used: claude.ai connectors, plugins.
     for key, items in sorted(by_key.items()):
@@ -99,11 +100,13 @@ def run(home: str, now: dt.datetime | None = None, unused_days: int = 30, extra_
     rule_reports = []
     for r in rules:
         level, why = risk.rule_level(r.rule)
-        rule_reports.append(RuleReport(r.rule, r.kind, r.source, level, why))
+        if leaks.looks_secret("", r.rule):
+            level, why = risk.RED, "contains what looks like a secret in plain text"
+        rule_reports.append(RuleReport(leaks.redact(r.rule), r.kind, r.source, level, leaks.redact(why)))
 
     reports.sort(key=lambda x: (-risk.ORDER[x.level], x.name.lower()))
     rule_reports.sort(key=lambda x: (x.kind != "allow", -risk.ORDER[x.level], x.rule))
-    return Report(reports, rule_reports, read, unused_days)
+    return Report(reports, rule_reports, read, unused_days, sources.account(home))
 
 
 def _server_report(name, scope, source, transport, target, tools, secrets, now):
@@ -126,4 +129,5 @@ def to_dict(rep: Report) -> dict:
         "rules": [{"rule": r.rule, "kind": r.kind, "source": r.source, "level": r.level, "why": r.why}
                   for r in rep.rules],
         "files_read": rep.files_read,
+        "claude_account": rep.account,
     }

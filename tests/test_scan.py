@@ -102,5 +102,5 @@ def test_ac10_broken_files_do_not_crash(tmp_path):
 def test_ac11_json(home, capsys):
     cli.main(["scan", "--home", home, "--json"])
     d = json.loads(capsys.readouterr().out)
-    assert set(d) == {"summary", "servers", "rules", "files_read"}
+    assert set(d) == {"summary", "servers", "rules", "files_read", "claude_account"}
     assert d["summary"]["plaintext_secrets"] == 2

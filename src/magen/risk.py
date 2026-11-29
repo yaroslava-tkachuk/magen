@@ -28,8 +28,13 @@ BUILTIN = {"Read": GREEN, "Glob": GREEN, "Grep": GREEN, "LS": GREEN, "TodoWrite"
            "WebSearch": GREEN, "Edit": YELLOW, "MultiEdit": YELLOW, "Write": YELLOW,
            "NotebookEdit": YELLOW, "WebFetch": YELLOW, "Bash": RED}
 
-RISKY_SHELL = ("rm", "curl", "wget", "ssh", "scp", "sudo", "chmod", "chown", "dd", "mkfs", "nc",
-               "git push", "npm publish", "pip install", "kill", "osascript", "open")
+RISKY_SHELL = ("rm", "curl", "wget", "ssh", "scp", "sftp", "rsync", "sudo", "su", "doas", "chmod", "chown",
+               "dd", "mkfs", "nc", "ncat", "telnet", "ftp", "git push", "npm publish", "pip install", "kill",
+               "killall", "osascript", "open", "launchctl", "crontab", "security", "mv", "truncate", "shred")
+# Programs that can run any other command: allowing them is like allowing everything.
+ANY_COMMAND = ("bash", "sh", "zsh", "fish", "dash", "ksh", "python", "python3", "node", "deno", "bun",
+               "perl", "ruby", "php", "lua", "eval", "exec", "xargs", "env", "find", "npx", "uvx", "pipx",
+               "nohup", "time", "watch", "make", "awk", "sed", "git", "docker", "kubectl", "ssh-agent")
 
 
 def _words(name: str) -> list[str]:
@@ -55,7 +60,9 @@ def worst(levels) -> str:
 def rule_level(rule: str) -> tuple[str, str]:
     """Risk of a Claude Code permission rule like 'Bash(git status:*)' or 'mcp__github'.
     Returns (level, plain-language reason)."""
-    m = re.fullmatch(r"([A-Za-z_][\w-]*)(?:\((.*)\))?", rule.strip())
+    if not isinstance(rule, str):
+        return UNKNOWN, "unusual rule format"
+    m = re.fullmatch(r"([A-Za-z_][\w*-]*)(?:\((.*)\))?", rule.strip(), re.DOTALL)
     if not m:
         return UNKNOWN, "unusual rule format"
     tool, arg = m.group(1), (m.group(2) or "").strip()
@@ -68,10 +75,17 @@ def rule_level(rule: str) -> tuple[str, str]:
     if tool == "Bash":
         if arg in ("", "*", ":*"):
             return RED, "allows ANY shell command without asking"
-        cmd = arg.split(":")[0].strip()
-        if any(cmd == r or cmd.startswith(r + " ") for r in RISKY_SHELL):
-            return RED, f"allows '{cmd}' without asking"
-        return YELLOW, f"allows the shell command '{cmd}' without asking"
+        cmd = re.sub(r":\*$", "", arg).strip()
+        words = cmd.split()
+        if not words or words[0] in ("*", ":*"):
+            return RED, "allows ANY shell command without asking"
+        prog = words[0].rsplit("/", 1)[-1]           # /bin/rm -> rm
+        two = " ".join([prog] + words[1:2])
+        if prog in ANY_COMMAND and not (prog == "git" and len(words) > 1 and words[1] != "push"):
+            return RED, f"'{prog}' can run any other command, so this allows almost anything"
+        if prog in RISKY_SHELL or two in RISKY_SHELL or any(c in cmd for c in (";", "&&", "||", "|", "`", "$(")):
+            return RED, f"allows '{prog}' without asking"
+        return YELLOW, f"allows the shell command '{prog}' without asking"
     if tool in BUILTIN:
         lvl = BUILTIN[tool]
         if tool == "WebFetch":
